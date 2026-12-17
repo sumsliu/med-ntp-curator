@@ -4,15 +4,17 @@ MedCurator — Clinical Data Guards, Authoritative Retrieval & Certified Export 
 Zero third-party dependencies (Python 3.9+ standard library).
 
 Key capabilities:
-  - Sentence-boundary safe US OpenFDA drug label retrieval (preserving Brand / Generic / Route /
+  - Partial US OpenFDA label retrieval with explicit clipping flags (preserving Brand / Generic / Route /
     Manufacturer / EffectiveTime / SetID and DailyMed reference links)
-  - Live NCBI PubMed E-utilities full-abstract retrieval with verified PMIDs
+  - Live NCBI PubMed E-utilities abstract retrieval with PMID metadata
   - Programmatic hard guards (zero boilerplate headers, zero fabricated PMID/DOI/NCT,
     zero external-prompt leakage, mid-sentence evidence truncation detection)
   - SHA-256 stamped NTP training JSON + publication-grade Markdown Audit Report export
 """
 from __future__ import annotations
 import hashlib
+import html
+import xml.etree.ElementTree as ET
 import json
 import re
 import time
@@ -88,11 +90,68 @@ def clip_at_sentence_boundary(text: str, max_chars: int) -> str:
     if cut >= int(max_chars * 0.55):
         return sub[: cut + 1].strip()
     sp = sub.rfind(" ")
-    return (sub[:sp].strip() if sp > 0 else sub) + " [SECTION CONTINUED IN FULL LABEL]"
+    return sub[:sp].strip() if sp > 0 else sub
+
+
+# Only these sections are extracted. A missing key says nothing about the complete label.
+LABEL_LIMITS = {
+    "indications_and_usage": 1800, "boxed_warning": 1600, "contraindications": 1600,
+    "dosage_and_administration": 2200, "dosage_forms_and_strengths": 1200,
+    "warnings": 1600, "warnings_and_cautions": 1600, "precautions": 1400,
+    "adverse_reactions": 1600, "drug_interactions": 1400, "use_in_specific_populations": 1400,
+    "pediatric_use": 1400, "geriatric_use": 1400, "pregnancy": 1200, "lactation": 1200,
+    "renal_impairment": 1200, "hepatic_impairment": 1200, "overdosage": 1200,
+    "clinical_pharmacology": 1600, "clinical_studies": 1600,
+}
+
+
+def label_excerpt(r: Dict[str, Any], drug: str) -> Dict[str, Any]:
+    ofda = r.get("openfda") or {}
+
+    def names(key: str, default: str = "N/A") -> str:
+        values = ofda.get(key) or []
+        return (", ".join(str(v) for v in values if v) if isinstance(values, list) else str(values)) or default
+
+    brands, generics = names("brand_name"), names("generic_name", drug)
+    routes, mfr = names("route"), names("manufacturer_name")
+    eff, version = str(r.get("effective_time") or ""), str(r.get("version") or "")
+    set_id, label_id = str(r.get("set_id") or ""), str(r.get("id") or "")
+    sections, lengths, clipped = {}, {}, []
+    for key, limit in LABEL_LIMITS.items():
+        val = r.get(key)
+        if isinstance(val, list):
+            val = " ".join(x for x in val if isinstance(x, str))
+        if not isinstance(val, str) or not val.strip():
+            continue
+        raw = " ".join(val.split())
+        excerpt = clip_at_sentence_boundary(raw, limit)
+        if excerpt != raw:
+            clipped.append(key)
+        sections[key] = excerpt
+        lengths[key] = {"original": len(raw), "shown": len(excerpt)}
+    missing = [k for k in LABEL_LIMITS if k not in sections]
+    omitted = sorted(set(r) - set(LABEL_LIMITS) - {"openfda", "id", "effective_time", "set_id", "version"})
+    header = (f"[OpenFDA label excerpts | Generic: {generics} | Brand: {brands} | Route: {routes} | "
+              f"Manufacturer: {mfr} | Effective: {eff or 'unknown'} | Version: {version or 'unknown'} | "
+              f"SetID: {set_id or 'unknown'} | ID: {label_id or 'unknown'}]")
+    lines = [f"{key}: {value}" + (" [节选已截断]" if key in clipped else "")
+             for key, value in sections.items()]
+    text = "\n".join([header] + lines) if sections else ""
+    url = "https://dailymed.nlm.nih.gov/dailymed/" + (
+        "drugInfo.cfm?" + urllib.parse.urlencode({"setid": set_id}) if set_id
+        else "search.cfm?" + urllib.parse.urlencode({"query": drug}))
+    return {
+        "source_type": "OpenFDA", "content_type": "label_excerpt", "query_term": drug,
+        "title": f"FDA Label: {generics} ({brands})", "route": routes, "manufacturer": mfr,
+        "effective_time": eff, "set_id": set_id, "label_id": label_id, "version": version,
+        "url": url, "text": text, "sections": list(sections), "missing_sections": missing,
+        "omitted_fields": omitted, "truncated_sections": clipped, "section_lengths": lengths,
+        "truncation_flags": [f"CLIPPED_FDA_SECTION:{k}" for k in clipped],
+    }
 
 
 def fetch_openfda_safe(drug: str) -> Dict[str, Any] | None:
-    """Live US OpenFDA drug label fetcher preserving product/route/version metadata without mid-sentence clipping."""
+    """Fetch a single label record and describe the limits of the extracted sections."""
     drug = (drug or "").strip()
     if not drug:
         return None
@@ -111,67 +170,59 @@ def fetch_openfda_safe(drug: str) -> Dict[str, Any] | None:
             res = data.get("results", [])
             if not res:
                 continue
-            r = res[0]
-            ofda = r.get("openfda", {}) or {}
-            brands = ", ".join(ofda.get("brand_name", [])[:3]) or "N/A"
-            generics = ", ".join(ofda.get("generic_name", [])[:2]) or drug
-            routes = ", ".join(ofda.get("route", [])[:3]) or "N/A"
-            mfr = ", ".join(ofda.get("manufacturer_name", [])[:1]) or "N/A"
-            eff = str(r.get("effective_time", "unknown"))
-            set_id = str(r.get("set_id", ""))
-            sections: Dict[str, str] = {}
-            for k, lim in [
-                ("boxed_warning", 1600),
-                ("contraindications", 1600),
-                ("dosage_and_administration", 2200),
-                ("pediatric_use", 1400),
-                ("pregnancy", 1200),
-                ("lactation", 1200),
-                ("warnings_and_cautions", 1600),
-                ("drug_interactions", 1400),
-            ]:
-                val = r.get(k)
-                if val:
-                    s = " ".join(val) if isinstance(val, list) else str(val)
-                    s = clip_at_sentence_boundary(s, lim)
-                    if s:
-                        sections[k] = s
-            if not sections:
-                continue
-            header = (
-                f"[OpenFDA US Drug Label | Generic: {generics} | Brand: {brands} | "
-                f"Route: {routes} | Manufacturer: {mfr} | Effective: {eff} | SetID: {set_id or 'N/A'}]"
-            )
-            full_text = header + "\n" + "\n".join(f"{k}: {v}" for k, v in sections.items())
-            dailymed_url = (
-                f"https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid={set_id}"
-                if set_id
-                else f"https://dailymed.nlm.nih.gov/dailymed/search.cfm?query={urllib.parse.quote(drug)}"
-            )
-            return {
-                "source_type": "OpenFDA",
-                "query_term": drug,
-                "title": f"FDA Label: {generics} ({brands})",
-                "route": routes,
-                "manufacturer": mfr,
-                "effective_time": eff,
-                "set_id": set_id,
-                "url": dailymed_url,
-                "text": full_text,
-                "sections": list(sections.keys()),
-                "truncation_flags": check_evidence_truncation_risk(full_text),
-            }
+            return label_excerpt(res[0], drug)
         except Exception:
             continue
     return None
 
 
+def parse_pubmed(xml: str, query: str) -> List[Dict[str, Any]]:
+    """Parse XML mixed content as plain text. Never interpret decoded text as markup."""
+    if "<!ENTITY" in xml:
+        raise ValueError("Unsupported entity declaration")
+    # Preserve named HTML entities not predefined by XML for one subsequent decoding pass.
+    xml = re.sub(r"&(?!amp;|quot;|apos;|lt;|gt;)(?=[A-Za-z][A-Za-z0-9]+;)", "&amp;", xml)
+
+    def plain(text: str) -> str:
+        text = re.sub(r"&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]+);",
+                      lambda m: html.unescape(m[0]) if m[0][1] == "#" or m[0][1:] in html.entities.html5 else m[0], text)
+        return " ".join(text.split())
+
+    def field(node, path: str) -> str:
+        child = node.find(path)
+        return plain("".join(child.itertext())) if child is not None else ""
+
+    results = []
+    for art in ET.fromstring(xml).iter("PubmedArticle"):
+        pmid = field(art, ".//PMID")
+        title = field(art, ".//ArticleTitle")
+        if not re.fullmatch(r"[0-9]+", pmid) or not title:
+            continue
+        journal = field(art, ".//Journal/Title")
+        year = field(art, ".//PubDate/Year")
+        chunks = []
+        for part in art.iter("AbstractText"):
+            label = plain(part.get("Label", ""))
+            body = plain("".join(part.itertext()))
+            if body:
+                chunks.append(f"{label}: {body}" if label else body)
+        if not chunks:
+            continue
+        header = f"[PubMed PMID:{pmid} | {journal or 'unknown'} ({year or 'unknown'})] {title}"
+        results.append({
+            "source_type": "PubMed", "content_type": "abstract", "query_term": query,
+            "pmid": pmid, "year": year, "journal": journal, "title": title,
+            "url": f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/",
+            "text": "\n".join([header] + chunks), "truncation_flags": [],
+        })
+    return results
+
+
 def fetch_pubmed_safe(query: str, retmax: int = 3) -> List[Dict[str, Any]]:
-    """Live NCBI PubMed E-utilities fetcher returning complete abstracts + verified PMIDs."""
+    """Retrieve abstracts and identifiers, without fetching article full text."""
     query = (query or "").strip()
     if not query:
         return []
-    out: List[Dict[str, Any]] = []
     try:
         es_url = (
             "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&retmode=json"
@@ -188,41 +239,58 @@ def fetch_pubmed_safe(query: str, retmax: int = 3) -> List[Dict[str, Any]]:
         req2 = urllib.request.Request(ef_url, headers={"User-Agent": "MedCuratorOpenSource/1.0"})
         with urllib.request.urlopen(req2, timeout=18) as resp2:
             xml = resp2.read().decode("utf-8", errors="ignore")
-        for art in re.findall(r"<PubmedArticle>.*?</PubmedArticle>", xml, re.S):
-            pm = re.search(r"<PMID[^>]*>(\d+)</PMID>", art)
-            ti = re.search(r"<ArticleTitle>(.*?)</ArticleTitle>", art, re.S)
-            jr = re.search(r"<Journal>.*?<Title>(.*?)</Title>", art, re.S)
-            yr = re.search(r"<PubDate>.*?<Year>(\d{4})</Year>", art, re.S)
-            ab_parts = re.findall(r"<AbstractText([^>]*)>(.*?)</AbstractText>", art, re.S)
-            if not pm or not ti:
-                continue
-            pmid = pm.group(1)
-            title = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", ti.group(1))).strip()
-            journal = re.sub(r"<[^>]+>", "", jr.group(1)).strip() if jr else ""
-            year = yr.group(1) if yr else "recent"
-            chunks = []
-            for attrs, body in ab_parts:
-                lbl_m = re.search(r'Label="([^"]+)"', attrs)
-                clean_b = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", body)).strip()
-                if clean_b:
-                    chunks.append(f"{lbl_m.group(1)}: {clean_b}" if lbl_m else clean_b)
-            abstr = "\n".join(chunks).strip()
-            if len(abstr) < 80:
-                continue
-            full_text = f"[PubMed PMID:{pmid} | {journal} ({year})] {title}\n{abstr}"
-            out.append({
-                "source_type": "PubMed",
-                "pmid": pmid,
-                "year": year,
-                "journal": journal,
-                "title": title,
-                "url": f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/",
-                "text": full_text,
-                "truncation_flags": [],
-            })
-    except Exception:
-        pass
-    return out
+        return parse_pubmed(xml, query)
+    except (OSError, ValueError, ET.ParseError, KeyError, TypeError, AttributeError):
+        return []
+
+
+def selected_evidence(gap: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Legacy and unknown states are unreviewed. Selection only expresses relevance."""
+    return [e for e in gap.get("evidence_items", [])
+            if e.get("selection") == "selected" and (e.get("text") or "").strip()]
+
+
+def evidence_text(gap: Dict[str, Any]) -> str:
+    labels = {"PubMed": "PubMed 摘要", "OpenFDA": "OpenFDA 说明书节选", "Manual": "人工摘录"}
+    parts = []
+    for e in selected_evidence(gap):
+        meta = labels.get(e.get("source_type"), "来源材料")
+        if e.get("source_type") == "Manual":
+            meta += f" · {e['title']} · {e.get('section', '')} · {e.get('version', '')}"
+        parts.append(f"【{meta}】\n{e['text']}")
+    return "\n\n".join(parts)
+
+
+def digest(value: Any) -> str:
+    data = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(data.encode("utf-8")).hexdigest()
+
+
+def evidence_refs(gap: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Freeze all selected text and provenance; do not rebind on approval."""
+    return [{**e, "sha256": hashlib.sha256(e["text"].encode("utf-8")).hexdigest()}
+            for e in selected_evidence(gap)]
+
+
+def source_issue(item: Dict[str, Any], gap: Dict[str, Any]) -> str:
+    refs = item.get("evidence_refs")
+    if not refs or any(not isinstance(r, dict) or not r.get("text") for r in refs):
+        return "缺少生成时的来源快照"
+    if (item.get("evidence_revision") != gap.get("evidence_revision")
+            or refs != evidence_refs(gap)):
+        return "选用材料已变更或撤回"
+    return ""
+
+
+def review_digest(item: Dict[str, Any]) -> str:
+    return digest({k: item.get(k) for k in ("id", "gap_id", "prompt", "think", "answer",
+                                           "format", "evidence_refs", "evidence_revision")})
+
+
+def exportable(item: Dict[str, Any], gap: Dict[str, Any]) -> bool:
+    review = item.get("medical_review") or {}
+    return (item.get("review_status") == "approved" and review.get("confirmed") is True
+            and review.get("digest") == review_digest(item) and not source_issue(item, gap))
 
 
 def check_evidence_truncation_risk(ev_text: str) -> List[str]:
@@ -260,7 +328,7 @@ def build_certified_ntp_package(
     custom_system_prompt: str = "",
 ) -> Tuple[Dict[str, Any], str]:
     """Export strictly approved NTP samples with consistent ChatML prefixes, exact meta counts, and SHA-256."""
-    approved = [it for it in items if it.get("review_status") == "approved"]
+    approved = [it for it in items if exportable(it, gaps_by_id.get(it.get("gap_id"), {}))]
     ntp_items = []
     for idx, it in enumerate(approved):
         g = gaps_by_id.get(it.get("gap_id", ""), {})
@@ -275,12 +343,12 @@ def build_certified_ntp_package(
             "group": it.get("gap_id", it["id"]),
             "format": it.get("format", "direct_qa"),
             "specialty": g.get("domain", "general_medicine"),
-            "source": "med_ntp_curator_verified",
+            "source": "med_ntp_curator_reviewed",
             "prompt": (it.get("prompt") or "").strip(),
             "prefix": prefix,
             "target": target,
             "append_eos": True,
-            "evidence_sources": [e.get("title", "") for e in g.get("evidence_items", [])],
+            "evidence_sources": [e.get("title", "") for e in it.get("evidence_refs", [])],
             "reviewer_note": it.get("reviewer_note", ""),
         })
 
@@ -297,8 +365,8 @@ def build_certified_ntp_package(
             "n_units": unique_units,
             "format_counts": fmt_counts,
             "system_template_aligned": True,
-            "external_bg_leak_checked": True,
-            "zero_truncation_audit_enforced": True,
+            "external_bg_leak_checked": False,
+            "zero_truncation_audit_enforced": False,
             "corpus_content_sha256": sha256,
         },
         "ntp_items": ntp_items,
@@ -309,14 +377,14 @@ def build_certified_ntp_package(
 def build_audit_markdown(items: List[Dict[str, Any]], gaps_by_id: Dict[str, Dict[str, Any]]) -> str:
     """Generate a structured Markdown clinical audit report for team review & archival."""
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
-    approved = [x for x in items if x.get("review_status") == "approved"]
+    approved = [x for x in items if exportable(x, gaps_by_id.get(x.get("gap_id"), {}))]
     quarantined = [x for x in items if x.get("review_status") == "quarantined"]
-    pending = [x for x in items if x.get("review_status") not in ("approved", "quarantined")]
+    pending = len(items) - len(approved) - len(quarantined)
 
     lines = [
         "# MedCurator · Clinical NTP Data Cleaning Audit Report",
         "",
-        f"Generated: {now} | Total: {len(items)} | **Approved: {len(approved)}** | **Quarantined: {len(quarantined)}** | Pending: {len(pending)}",
+        f"Generated: {now} | Total: {len(items)} | **Approved: {len(approved)}** | **Quarantined: {len(quarantined)}** | Pending or blocked: {pending}",
         "",
         "## 1. Quarantined Samples & Clinical Rationale",
         "",
@@ -336,12 +404,12 @@ def build_audit_markdown(items: List[Dict[str, Any]], gaps_by_id: Dict[str, Dict
         "",
         "## 2. Approved NTP Training Samples",
         "",
-        "| # | Item ID | Knowledge Unit | Specialty | Format | Authoritative Sources | Review Note |",
+        "| # | Item ID | Knowledge Unit | Specialty | Format | Selected Sources | Review Note |",
         "|---:|---|---|---|---|---|---|",
     ]
     for i, it in enumerate(approved):
         g = gaps_by_id.get(it.get("gap_id", ""), {})
-        srcs = "; ".join(e.get("source_type", "") for e in g.get("evidence_items", [])) or "-"
+        srcs = "; ".join(e.get("source_type", "") for e in it.get("evidence_refs", [])) or "Not recorded"
         note = (it.get("reviewer_note") or "Approved").replace("|", "\\|").replace("\n", " ")
         lines.append(f"| {i} | `{it['id']}` | `{it.get('gap_id','')}` | {g.get('domain','-')} | {it.get('format','')} | {srcs} | {note} |")
 

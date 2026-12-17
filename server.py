@@ -12,11 +12,14 @@ from __future__ import annotations
 import concurrent.futures
 import csv
 import io
+import ipaddress
 import json
 import mimetypes
 import os
 import re
 import time
+import threading
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
@@ -101,7 +104,6 @@ def load_state() -> Dict[str, Any]:
             "gaps": [],
             "items": [],
         }
-        save_state(st)
         return st
     st = json.loads(STATE_PATH.read_text(encoding="utf-8"))
     st.setdefault("settings", dict(DEFAULT_SETTINGS))
@@ -112,7 +114,117 @@ def load_state() -> Dict[str, Any]:
 
 def save_state(st: Dict[str, Any]) -> None:
     st["updated_at"] = datetime.now().isoformat(timespec="seconds")
-    STATE_PATH.write_text(json.dumps(st, ensure_ascii=False, indent=2), encoding="utf-8")
+    temp = STATE_PATH.with_suffix(".tmp")
+    temp.write_text(json.dumps(st, ensure_ascii=False, indent=2), encoding="utf-8")
+    temp.replace(STATE_PATH)
+
+
+# A request may spend time fetching or generating. Never overwrite a later withdrawal.
+WRITE_LOCK = threading.Lock()
+
+
+def workspace_view(state):
+    """Compute eligibility without migrating or silently approving old records."""
+    gaps = {g["id"]: g for g in state["gaps"]}
+    items = []
+    for it in state["items"]:
+        gap = gaps.get(it.get("gap_id"), {})
+        issue = hg.source_issue(it, gap)
+        eligible = hg.exportable(it, gap)
+        status = it.get("review_status", "pending")
+        if status != "quarantined" and (issue or (status == "approved" and not eligible)):
+            status = "needs_review"
+        items.append(dict(it, source_issue=issue, exportable=eligible, review_status=status))
+    return dict(state, items=items, generation_target=generation_target(state['settings']))
+
+
+def valid_source_url(url: str) -> bool:
+    """Validate links without resolving hostnames or fetching a document."""
+    if re.search(r'[\s\x00-\x1f\x7f\\<>"\x27]|%(?![0-9a-f]{2})|%(?:0[0-9a-f]|1[0-9a-f]|7f)', url, re.I):
+        return False
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        host = parsed.hostname
+        if (parsed.scheme not in ("https", "http") or not host or parsed.username is not None
+                or "%" in parsed.netloc or parsed.port == 0 or parsed.netloc.endswith(":")):
+            return False
+        if ":" in host:
+            ipaddress.IPv6Address(host)
+            return bool(re.fullmatch(r"\[[0-9a-f:.]+\](?::[0-9]+)?", parsed.netloc, re.I))
+        if "[" in parsed.netloc or "]" in parsed.netloc:
+            return False
+        name = host.encode("idna").decode("ascii").removesuffix(".")
+        if re.fullmatch(r"[0-9.]+", name):
+            ipaddress.IPv4Address(name)
+        return len(name) <= 253 and all(
+            re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", part)
+            for part in name.split("."))
+    except ValueError:
+        return False
+
+
+def manual_source(body):
+    fields = {}
+    for key, label, limit in (("title", "标题", 240), ("url", "链接", 2048),
+                              ("section", "章节", 160), ("version", "版本", 100),
+                              ("text", "摘录", 2000)):
+        value = body.get(key, "")
+        if not isinstance(value, str) or len(value.strip()) > limit or "\x00" in value:
+            raise ValueError(f"{label}格式不正确或超过 {limit} 字符")
+        fields[key] = value.strip()
+        if not fields[key] and key not in ("section", "version"):
+            raise ValueError(f"请填写{label}")
+    if not (fields["section"] or fields["version"]):
+        raise ValueError("章节与版本至少填写一项")
+    if not valid_source_url(fields["url"]):
+        raise ValueError("请检查 HTTP(S) 链接的主机名、端口和编码，勿含凭据或空格")
+    return dict(fields, source_type="Manual", content_type="manual_excerpt", selection="pending",
+                manual_id=uuid.uuid4().hex, recorded_at=datetime.now().isoformat(timespec="seconds"))
+
+
+def update_sources(gap, entries):
+    before = hg.evidence_refs(gap)
+    gap["evidence_items"] = entries
+    if before != hg.evidence_refs(gap):
+        # Even a later re-selection of the same text must not revive an old approval.
+        gap["evidence_revision"] = uuid.uuid4().hex
+
+
+def generation_target(settings):
+    """Display the configured destination without credentials or query values."""
+    url = (settings.get("llm_url") or "").strip()
+    if not valid_source_url(url):
+        return None
+    parts = urllib.parse.urlsplit(url)
+    endpoint = parts._replace(query="", fragment="").geturl()
+    model = settings.get("llm_model") or DEFAULT_SETTINGS["llm_model"]
+    return {"endpoint": endpoint + ("?…" if parts.query else ""), "model": model,
+            "id": hg.digest([url, model])}
+
+
+class EmptyModelResponse(ValueError):
+    pass
+
+
+def require_model_text(value):
+    if value is None or (isinstance(value, str) and not value.strip()):
+        raise EmptyModelResponse()
+    if not isinstance(value, str):
+        raise ValueError("Unexpected response type")
+    return value.strip()
+
+
+def engine_error(exc):
+    # Do not echo URLs, response bodies, prompts or API keys in generation errors.
+    if isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError):
+        return "引擎请求超时", 504
+    if isinstance(exc, urllib.error.HTTPError):
+        return f"引擎返回 HTTP {exc.code}", 502
+    if isinstance(exc, EmptyModelResponse):
+        return "引擎返回空内容", 502
+    if isinstance(exc, OSError):
+        return "无法连接生成引擎", 502
+    return "引擎响应格式不兼容", 502
 
 
 def call_llm(settings: Dict[str, Any], sys_msg: str, user_msg: str, max_tokens: int = 2048, temp: float | None = None) -> str:
@@ -136,17 +248,18 @@ def call_llm(settings: Dict[str, Any], sys_msg: str, user_msg: str, max_tokens: 
         headers["Authorization"] = f"Bearer {api_key}"
     req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers)
     with urllib.request.urlopen(req, timeout=120) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-    txt = str(data["choices"][0]["message"].get("content") or "")
+        data = json.loads(require_model_text(resp.read().decode("utf-8")))
+    txt = require_model_text(data["choices"][0]["message"].get("content"))
     if "assistant to=user" in txt:
         txt = txt.rsplit("assistant to=user", 1)[1]
-    return txt.strip()
+    return require_model_text(txt)
 
 
 def run_rulebook_programmatic_audit(item: Dict[str, Any], gap: Dict[str, Any], rules: List[Dict[str, Any]]) -> Dict[str, Any]:
     think = item.get("think") or ""
     answer = item.get("answer") or ""
-    ev_text = "\n\n".join(e.get("text", "") for e in gap.get("evidence_items", []))
+    # Keep the original text lengths for the truncation guard.
+    ev_text = "\n\n".join(e["text"] for e in hg.selected_evidence(gap))
     full = think + "\n" + answer
     errors: List[Dict[str, Any]] = []
     hit_rule_ids: List[str] = []
@@ -200,19 +313,19 @@ def run_rulebook_programmatic_audit(item: Dict[str, Any], gap: Dict[str, Any], r
             ev_pmids = set(re.findall(r"\b(\d{7,9})\b", ev_text))
             for pm in re.findall(r"PMID[:\s#]*(\d{6,9})", full, re.I):
                 if pm not in ev_pmids:
-                    errors.append({"rule_id": rid, "rule_name": r["name"], "severity": sev, "field": "both", "detail": f"原文无此 PMID:{pm}"})
+                    errors.append({"rule_id": rid, "rule_name": r["name"], "severity": sev, "field": "both", "detail": f"已选材料中未找到 PMID:{pm}"})
                     hit_rule_ids.append(rid)
                     highlight_terms.add(f"PMID:{pm}")
             ev_ncts = set(x.upper() for x in re.findall(r"NCT\d{8}", ev_text, re.I))
             for nct in re.findall(r"NCT\d{8}", full, re.I):
                 if nct.upper() not in ev_ncts:
-                    errors.append({"rule_id": rid, "rule_name": r["name"], "severity": sev, "field": "both", "detail": f"原文无此 {nct}"})
+                    errors.append({"rule_id": rid, "rule_name": r["name"], "severity": sev, "field": "both", "detail": f"已选材料中未找到 {nct}"})
                     hit_rule_ids.append(rid)
                     highlight_terms.add(nct)
             ev_dois = set(x.lower().rstrip(".") for x in re.findall(r"10\.\d{4,9}/[^\s,;)\]]+", ev_text))
             for doi in re.findall(r"10\.\d{4,9}/[^\s,;)\]]+", full):
                 if doi.lower().rstrip(".") not in ev_dois:
-                    errors.append({"rule_id": rid, "rule_name": r["name"], "severity": sev, "field": "both", "detail": f"原文无此 DOI:{doi[:32]}"})
+                    errors.append({"rule_id": rid, "rule_name": r["name"], "severity": sev, "field": "both", "detail": f"已选材料中未找到 DOI:{doi[:32]}"})
                     hit_rule_ids.append(rid)
 
         elif ctype == "builtin_evidence_trunc":
@@ -234,22 +347,25 @@ def run_rulebook_programmatic_audit(item: Dict[str, Any], gap: Dict[str, Any], r
 def run_rulebook_llm_adversarial_audit(settings: Dict[str, Any], item: Dict[str, Any], gap: Dict[str, Any], rules: List[Dict[str, Any]]) -> Dict[str, Any]:
     adv_rules = [r for r in rules if r.get("enabled", True) and r.get("category") == "clinical_adversarial"]
     if not adv_rules:
-        return {"ran": False, "pass_all": True, "defects": [], "severity": "clean", "reason": "未启用临床对抗规则"}
+        return {"ran": False, "pass_all": False, "defects": [], "severity": "pending", "reason": "未启用临床对抗规则"}
 
-    ev_text = "\n\n".join(e.get("text", "") for e in gap.get("evidence_items", []))
+    ev_text = hg.evidence_text(gap)
+    if not ev_text:
+        return {"ran": False, "pass_all": False, "defects": [], "severity": "pending", "reason": "无已选用材料，未调用模型"}
     rule_lines = "\n".join(
         f"{i+1}. {r['id']} ({r['name']}): {r.get('pattern') or r.get('description')}"
         for i, r in enumerate(adv_rules)
     )
     sys_msg = (
         "You are a chief clinical pharmacologist and senior attending physician conducting a ZERO-TOLERANCE "
-        "full-text pre-training audit of a candidate medical reasoning trace (<think>) and final answer against "
-        "the complete un-truncated authoritative evidence. Inspect EVERY sentence including the second half. "
+        "pre-training audit of a candidate medical reasoning trace (<think>) and final answer against "
+        "selected abstracts, label excerpts or manual excerpts. Flag unsupported claims and insufficient evidence. "
+        "Do not assume full-text verification or clinical approval. "
         "Return ONLY valid JSON."
     )
     user_msg = (
         f"CLINICAL QUESTION:\n{item.get('prompt','')}\n\n"
-        f"FULL AUTHORITATIVE EVIDENCE (UN-TRUNCATED):\n{ev_text}\n\n"
+        f"SELECTED MATERIAL:\n{ev_text}\n\n"
         f"CANDIDATE FULL <think>:\n{item.get('think','')}\n\n"
         f"CANDIDATE FULL FINAL ANSWER:\n{item.get('answer','')}\n\n"
         f"ACTIVE CLINICAL AUDIT RULEBOOK:\n{rule_lines}\n\n"
@@ -264,13 +380,13 @@ def run_rulebook_llm_adversarial_audit(settings: Dict[str, Any], item: Dict[str,
         obj = json.loads(m.group(0))
         return {
             "ran": True,
-            "pass_all": bool(obj.get("pass_all", False)),
+            "pass_all": obj.get("pass_all") is True and obj.get("severity") == "clean" and not obj.get("defects"),
             "defects": [str(x) for x in obj.get("defects", [])],
             "severity": str(obj.get("severity", "warn")).lower(),
             "reason": str(obj.get("reason", ""))[:240],
         }
     except Exception as exc:
-        return {"ran": False, "pass_all": True, "defects": [], "severity": "warn", "reason": f"LLM 对抗审计跳过（{exc}）"}
+        return {"ran": False, "pass_all": False, "defects": [], "severity": "warn", "reason": f"LLM 对抗审计跳过（{exc}）"}
 
 
 def parse_uploaded_gaps(filename: str, content: str) -> List[Dict[str, Any]]:
@@ -304,7 +420,8 @@ def parse_uploaded_gaps(filename: str, content: str) -> List[Dict[str, Any]]:
                 desc = x.get("defect_desc") or x.get("note") or x.get("orig_prompt") or x.get("prompt") or ""
                 domain = x.get("domain") or x.get("specialty") or "综合临床"
                 drugs = x.get("drugs") or hg.extract_drug_candidates(f"{title} {desc}")
-                raw_entries.append({"title": str(title).strip(), "defect_desc": str(desc).strip(), "domain": str(domain).strip(), "drugs": list(drugs), "pubmed_query": str(title).strip()})
+                pq = x.get("pubmed_query") or x.get("pubmed_q") or title
+                raw_entries.append({"title": str(title).strip(), "defect_desc": str(desc).strip(), "domain": str(domain).strip(), "drugs": list(drugs), "pubmed_query": str(pq).strip()})
             except Exception:
                 continue
 
@@ -357,6 +474,8 @@ class CuratorHandler(BaseHTTPRequestHandler):
         pass
 
     def _send_json(self, obj: Any, status: int = 200) -> None:
+        if "workspace" in obj:
+            obj = dict(obj, workspace=workspace_view(obj["workspace"]))
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -398,9 +517,11 @@ class CuratorHandler(BaseHTTPRequestHandler):
             pkg, _ = hg.build_certified_ntp_package(
                 st["items"], gaps_by_id, custom_system_prompt=st["settings"].get("custom_system_prompt", "")
             )
+            if not pkg["ntp_items"]:
+                return self._send_json({"error": "暂无可导出样本，请先核对来源并逐条完成医学复核。"}, 409)
             ts = datetime.now().strftime("%Y%m%d_%H%M")
             return self._send_download(
-                f"medcurator_ntp_certified_{pkg['meta']['n_total']}items_{ts}.json",
+                f"medcurator_ntp_{pkg['meta']['n_total']}items_{ts}.json",
                 json.dumps(pkg, ensure_ascii=False, indent=2).encode("utf-8"),
                 "application/json; charset=utf-8",
             )
@@ -450,21 +571,32 @@ class CuratorHandler(BaseHTTPRequestHandler):
         path = urllib.parse.urlsplit(self.path).path
         try:
             body = self._read_json()
+            if not isinstance(body, dict):
+                return self._send_json({"error": "请求需要 JSON 对象"}, 400)
         except Exception as exc:
             return self._send_json({"error": f"Invalid JSON: {exc}"}, 400)
 
+        with WRITE_LOCK:
+            self._post(path, body)
+
+    def _post(self, path: str, body: Dict[str, Any]) -> None:
         try:
             if path == "/api/settings":
                 st = load_state()
                 st["settings"].update(body)
                 save_state(st)
-                return self._send_json({"ok": True, "settings": st["settings"]})
+                return self._send_json({"ok": True, "settings": st["settings"],
+                                        "generation_target": generation_target(st["settings"])})
 
             if path == "/api/settings/test":
                 st = load_state()
                 cfg = {**st["settings"], **body}
                 t0 = time.time()
-                out = call_llm(cfg, "Reply with OK.", 'Return JSON: {"ok": true}', max_tokens=128, temp=0.0)
+                try:
+                    out = require_model_text(call_llm(cfg, "Reply with OK.", 'Return JSON: {"ok": true}', max_tokens=128, temp=0.0))
+                except Exception as exc:
+                    reason, status = engine_error(exc)
+                    return self._send_json({"error": reason}, status)
                 return self._send_json({"ok": True, "latency_s": round(time.time() - t0, 2), "preview": out[:120]})
 
             if path == "/api/gaps/add":
@@ -515,18 +647,66 @@ class CuratorHandler(BaseHTTPRequestHandler):
                 save_state(st)
                 return self._send_json({"ok": True, "added": added, "workspace": st})
 
+            if path == "/api/evidence/manual":
+                st = load_state()
+                gap = next((g for g in st["gaps"] if g["id"] == body.get("gap_id")), None)
+                if gap is None:
+                    return self._send_json({"error": "找不到该缺陷单元"}, 404)
+                try:
+                    source = manual_source(body)
+                except ValueError as exc:
+                    return self._send_json({"error": str(exc)}, 400)
+                entries = list(gap.get("evidence_items", []))
+                if "manual_id" in body:
+                    idx = next((i for i, e in enumerate(entries) if e.get("source_type") == "Manual"
+                                and e.get("manual_id") and e["manual_id"] == body["manual_id"]), None)
+                    if idx is None:
+                        return self._send_json({"error": "材料已更新，请刷新后重试"}, 409)
+                    entries[idx] = source
+                else:
+                    entries.append(source)
+                update_sources(gap, entries)
+                save_state(st)
+                return self._send_json({"ok": True, "workspace": st, "manual_id": source["manual_id"]})
+
             if path == "/api/gaps/update":
                 st = load_state()
                 gid = body.get("id")
                 for g in st["gaps"]:
                     if g["id"] == gid:
-                        for k in ("title", "domain", "defect_desc", "pubmed_query", "evidence_items"):
+                        if "evidence_choice" in body:
+                            choice = body["evidence_choice"]
+                            if not isinstance(choice, dict):
+                                return self._send_json({"error": "无效的选用请求"}, 400)
+                            idx, selection = choice.get("index"), choice.get("selection")
+                            evs = list(g.get("evidence_items", []))
+                            if selection not in ("pending", "selected", "excluded"):
+                                return self._send_json({"error": "无效的选用状态"}, 400)
+                            if (type(idx) is not int or not 0 <= idx < len(evs)
+                                    or evs[idx].get("text") != choice.get("text")
+                                    or evs[idx].get("manual_id") != choice.get("manual_id")):
+                                return self._send_json({"error": "检索结果已变化，请刷新后重新核对"}, 409)
+                            if selection == "selected" and not (evs[idx].get("text") or "").strip():
+                                return self._send_json({"error": "空材料无法选用"}, 400)
+                            evs[idx] = dict(evs[idx], selection=selection)
+                            update_sources(g, evs)
+                        if "evidence_items" in body:
+                            # Older clients removed records by posting a filtered list.
+                            entries = body["evidence_items"]
+                            if not isinstance(entries, list) or any(e not in g.get("evidence_items", []) for e in entries):
+                                return self._send_json({"error": "请通过材料入口添加或更改来源"}, 400)
+                            update_sources(g, entries)
+                        for k in ("title", "domain", "defect_desc", "pubmed_query"):
+                            if k in ("title", "defect_desc") and k in body and body[k] != g.get(k):
+                                g["evidence_revision"] = uuid.uuid4().hex
                             if k in body:
                                 g[k] = body[k]
                         if "drugs" in body:
                             d = body["drugs"]
                             g["drugs"] = [x.strip() for x in re.split(r"[,;，；]", d) if x.strip()] if isinstance(d, str) else list(d)
                         break
+                else:
+                    return self._send_json({"error": "找不到该缺陷单元"}, 404)
                 save_state(st)
                 return self._send_json({"ok": True, "workspace": st})
 
@@ -558,8 +738,9 @@ class CuratorHandler(BaseHTTPRequestHandler):
                         res = hg.fetch_openfda_safe(drug)
                         if res:
                             ev_list.append(res)
-                    ev_list.extend(hg.fetch_pubmed_safe((g.get("pubmed_query") or g.get("title") or "").strip(), retmax=2))
-                    return g["id"], ev_list
+                    query = (g.get("pubmed_query") or "").strip() or g.get("title", "").strip()
+                    ev_list.extend(hg.fetch_pubmed_safe(query, retmax=2))
+                    return g["id"], [dict(e, selection="pending") for e in ev_list]
 
                 ev_map: Dict[str, List[Dict[str, Any]]] = {}
                 with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
@@ -567,75 +748,99 @@ class CuratorHandler(BaseHTTPRequestHandler):
                         ev_map[gid] = evs
 
                 now = datetime.now().isoformat(timespec="seconds")
-                n_grounded = 0
                 for g in st["gaps"]:
                     if g["id"] in ev_map:
-                        g["evidence_items"] = ev_map[g["id"]]
+                        manual = [e for e in g.get("evidence_items", []) if e.get("source_type") == "Manual"]
+                        update_sources(g, ev_map[g["id"]] + manual)
                         g["retrieved_at"] = now
                         g["status"] = "retrieved" if g["evidence_items"] else "no_evidence"
-                        if g["evidence_items"]:
-                            n_grounded += 1
                 save_state(st)
-                return self._send_json({"ok": True, "retrieved_units": len(ev_map), "grounded_units": n_grounded, "workspace": st})
+                hits = sum(bool(evs) for evs in ev_map.values())
+                return self._send_json({
+                    "ok": True, "retrieved_units": len(ev_map), "units_with_results": hits,
+                    "grounded_units": hits,  # legacy alias for non-empty results only
+                    "pending_results": sum(map(len, ev_map.values())), "workspace": st,
+                })
 
             if path == "/api/synthesize":
                 st = load_state()
                 target_ids = set(body.get("gap_ids") or [])
                 formats = body.get("formats") or ["direct_qa", "bedside_vignette", "reversal_boundary"]
                 use_llm = bool(body.get("use_llm", True))
-                targets = [g for g in st["gaps"] if g.get("evidence_items") and (not target_ids or g["id"] in target_ids)]
+                requested = [g for g in st["gaps"] if not target_ids or g["id"] in target_ids]
+                targets = [g for g in requested if hg.selected_evidence(g)]
+                skipped = len(requested) - len(targets)
                 if not targets:
-                    return self._send_json({"error": "请先在步骤 2 下载权威证据原文，再生成清洗样本"}, 400)
+                    return self._send_json({"error": "请先在步骤 2 核对相关性并选用至少一条材料"}, 400)
+
+                if use_llm:
+                    target = generation_target(st["settings"])
+                    if not target:
+                        return self._send_json({"error": "请先配置有效的引擎地址，或选择离线生成草稿。"}, 400)
+                    if "target_id" in body and body["target_id"] != target["id"]:
+                        return self._send_json({"error": "引擎目标已变更，未发送。请刷新后重新核对。"}, 409)
 
                 rules = rulebook.load()["rules"]
                 created = 0
                 warnings: List[str] = []
 
                 for g in targets:
-                    ev_text = "\n\n".join(e.get("text", "") for e in g.get("evidence_items", []))
+                    ev_text = hg.evidence_text(g)
+                    refs = hg.evidence_refs(g)
                     if use_llm:
                         try:
                             p_sys = (
                                 "You are a senior clinical medical educator designing realistic standalone clinical prompts "
-                                "testing verified FDA drug labels and PubMed guidelines. Output ONLY valid JSON."
+                                "using selected abstracts, label excerpts or manual excerpts. Do not assume clinical verification. Output ONLY valid JSON."
                             )
                             p_usr = (
                                 f"Clinical Gap: {g['title']}\nDetails: {g['defect_desc']}\n"
-                                f"Authoritative Evidence:\n{ev_text[:4500]}\n\n"
+                                f"Selected material:\n{ev_text}\n\n"
                                 f"Create standalone clinical prompts for these formats: {formats}.\n"
                                 "Never refer to 'the excerpt' or 'provided text'. Keep prompts realistic (40-130 words).\n"
                                 'Return ONLY JSON: {"prompts": [{"format": "direct_qa", "prompt": "..."}]}'
                             )
-                            raw_p = call_llm(st["settings"], p_sys, p_usr, max_tokens=1600, temp=0.4)
+                            raw_p = require_model_text(call_llm(st["settings"], p_sys, p_usr, max_tokens=1600, temp=0.4))
                             mp = re.search(r"\{.*\}", raw_p, re.S)
                             plist = json.loads(mp.group(0)).get("prompts", []) if mp else []
+                            if not isinstance(plist, list):
+                                raise ValueError("Expected prompt list")
                             if not plist:
-                                raise RuntimeError("Empty prompts returned")
-
+                                raise ValueError("Missing prompts")
+                            prompts = {}
                             for p_obj in plist:
-                                fmt = str(p_obj.get("format") or "direct_qa")
-                                pr = str(p_obj.get("prompt") or "").strip()
-                                if not pr:
-                                    continue
+                                fmt = p_obj.get("format") or "direct_qa"
+                                if fmt not in formats or fmt in prompts:
+                                    raise ValueError("Unexpected prompt format")
+                                prompts[fmt] = require_model_text(p_obj.get("prompt"))
+                            if len(prompts) < len(formats):
+                                warnings.append(f"{g['id']} 仅返回 {len(prompts)}/{len(formats)} 种形态")
+
+                            for fmt, pr in prompts.items():
                                 s_sys = (
                                     "You are a senior board-certified subspecialist attending physician. "
                                     "Reason purely from clinical pharmacology and medical science without referencing any provided document or excerpt. "
                                     "Preserve exact regulatory warning tiers (Boxed Warning vs Warnings & Precautions vs Caution vs Contraindication), "
                                     "never fabricate PMID/DOI/NCT IDs, never narrow class boxed warnings, and never make unsupported quantitative PK predictions.\n\n"
-                                    f"Verified clinical facts:\n{ev_text}"
+                                    f"Selected abstracts, label excerpts or manual excerpts. Flag any insufficient support:\n{ev_text}"
                                 )
-                                full_out = call_llm(st["settings"], s_sys, pr, max_tokens=3072, temp=0.5)
+                                full_out = require_model_text(call_llm(st["settings"], s_sys, pr, max_tokens=3072, temp=0.5))
+                                if "<think>" in full_out and "</think>" not in full_out:
+                                    raise ValueError("Incomplete answer")
                                 if "</think>" in full_out:
                                     thk, ans = full_out.rsplit("</think>", 1)
                                     thk = thk.replace("<think>", "").strip()
-                                    ans = ans.strip()
+                                    ans = require_model_text(ans)
                                 else:
                                     thk = f"Clinical assessment for {g['title']}: evaluate thresholds, formulation/route boundaries, regulatory tiers, and safe management."
                                     ans = full_out.strip()
                                 item = {
                                     "id": f"NTP_{g['id']}_{fmt}_{uuid.uuid4().hex[:4].upper()}",
                                     "gap_id": g["id"],
+                                    "evidence_refs": refs, "evidence_revision": g.get("evidence_revision"),
                                     "format": fmt,
+                                    "generation_mode": "model",
+                                    "generation_model": target["model"],
                                     "prompt": pr,
                                     "think": thk,
                                     "answer": ans,
@@ -644,33 +849,43 @@ class CuratorHandler(BaseHTTPRequestHandler):
                                     "created_at": datetime.now().isoformat(timespec="seconds"),
                                 }
                                 item["prog_audit"] = run_rulebook_programmatic_audit(item, g, rules)
-                                item["llm_audit"] = {"ran": False, "pass_all": True, "defects": [], "severity": "pending", "reason": ""}
+                                item["llm_audit"] = {"ran": False, "pass_all": False, "defects": [], "severity": "pending", "reason": ""}
                                 st["items"].insert(0, item)
                                 created += 1
                             continue
                         except Exception as exc:
-                            warnings.append(f"{g['id']} LLM 合成回退为离线草稿（{exc}）")
+                            # save_state runs only after the batch completes. Discard partial
+                            # responses and stop here instead of appending offline duplicates.
+                            reason, status = engine_error(exc)
+                            return self._send_json({
+                                "ok": False, "created": 0, "generation_mode": "model",
+                                "error": f"{reason}。本批未保存。请核对引擎地址和模型后重试，或选择离线生成草稿。",
+                            }, status)
 
                     for fmt in formats:
                         fmt_label = {"direct_qa": "直接临床问答", "bedside_vignette": "床旁病例会诊", "reversal_boundary": "边界反例与红线测试"}.get(fmt, fmt)
                         item = {
                             "id": f"NTP_{g['id']}_{fmt}_{uuid.uuid4().hex[:4].upper()}",
                             "gap_id": g["id"],
+                            "evidence_refs": refs, "evidence_revision": g.get("evidence_revision"),
                             "format": fmt,
+                            "generation_mode": "offline",
                             "prompt": f"[{fmt_label}] 针对「{g['title']}」：{g['defect_desc']}",
                             "think": f"核查「{g['title']}」的核心临床阈值、制剂给药途径、监管警示层级与安全边界，避免混淆不同适应证或人群界限。",
-                            "answer": f"【基于已下载权威原文的待精修草稿 — {g['title']}】\n\n核心临床要点：\n{g['defect_desc']}\n\n权威证据摘要（请核对后在步骤 4 在线润色并放行）：\n{ev_text[:1800]}",
+                            "answer": f"【待人工核对的草稿 — {g['title']}】\n\n待核对问题：\n{g['defect_desc']}\n\n已选用材料（节选，最多 1800 字）：\n{ev_text[:1800]}",
                             "review_status": "pending",
                             "reviewer_note": "离线模板草稿，请在步骤 4 审核编辑",
                             "created_at": datetime.now().isoformat(timespec="seconds"),
                         }
                         item["prog_audit"] = run_rulebook_programmatic_audit(item, g, rules)
-                        item["llm_audit"] = {"ran": False, "pass_all": True, "defects": [], "severity": "pending", "reason": ""}
+                        item["llm_audit"] = {"ran": False, "pass_all": False, "defects": [], "severity": "pending", "reason": ""}
                         st["items"].insert(0, item)
                         created += 1
 
                 save_state(st)
-                return self._send_json({"ok": True, "created": created, "warnings": warnings, "workspace": st})
+                return self._send_json({"ok": True, "created": created, "skipped_units": skipped,
+                                        "generation_mode": "model" if use_llm else "offline",
+                                        "warnings": warnings, "workspace": st})
 
             if path == "/api/audit/run":
                 st = load_state()
@@ -678,7 +893,8 @@ class CuratorHandler(BaseHTTPRequestHandler):
                 gaps_by_id = {g["id"]: g for g in st["gaps"]}
                 run_llm = bool(body.get("run_llm", False))
                 target_ids = set(body.get("item_ids") or [])
-                targets = [it for it in st["items"] if (not target_ids or it["id"] in target_ids)]
+                requested = [it for it in st["items"] if not target_ids or it["id"] in target_ids]
+                targets = [it for it in requested if not hg.source_issue(it, gaps_by_id.get(it.get("gap_id"), {}))]
                 hit_counter: Counter = Counter()
 
                 for it in targets:
@@ -686,7 +902,7 @@ class CuratorHandler(BaseHTTPRequestHandler):
                     it["prog_audit"] = pg
                     for rid in pg.get("hit_rule_ids", []):
                         hit_counter[rid] += 1
-                    if not pg["pass"] and it.get("review_status") == "pending":
+                    if not pg["pass"] and it.get("review_status") != "quarantined":
                         it["review_status"] = "needs_review"
 
                 if run_llm and targets:
@@ -706,34 +922,50 @@ class CuratorHandler(BaseHTTPRequestHandler):
 
                 rulebook.record_hits(dict(hit_counter))
                 save_state(st)
-                return self._send_json({"ok": True, "audited": len(targets), "hits": dict(hit_counter), "workspace": st, "rulebook": rulebook.load()})
+                return self._send_json({"ok": True, "audited": len(targets), "skipped": len(requested) - len(targets), "hits": dict(hit_counter), "workspace": st, "rulebook": rulebook.load()})
 
             if path == "/api/items/review":
                 st = load_state()
                 rules = rulebook.load()["rules"]
-                gaps_by_id = {g["id"]: g for g in st["gaps"]}
-                iid = body.get("id")
-                for it in st["items"]:
-                    if it["id"] == iid:
-                        for k in ("prompt", "think", "answer", "review_status", "reviewer_note"):
-                            if k in body:
-                                it[k] = body[k]
-                        it["prog_audit"] = run_rulebook_programmatic_audit(it, gaps_by_id.get(it.get("gap_id", ""), {}), rules)
-                        break
+                it = next((x for x in st["items"] if x["id"] == body.get("id")), None)
+                if it is None:
+                    return self._send_json({"error": "找不到该样本"}, 404)
+                gap = next((g for g in st["gaps"] if g["id"] == it.get("gap_id")), {})
+                action = body.get("review_status")
+                if action not in (None, "approved", "quarantined", "needs_review", "pending"):
+                    return self._send_json({"error": "无效的复核状态"}, 400)
+                issue = hg.source_issue(it, gap)
+                if issue and action != "quarantined":
+                    return self._send_json({"error": issue + "，请重新生成并复核。"}, 409)
+                if action == "approved" and body.get("medical_reviewed") is not True:
+                    return self._send_json({"error": "请逐条完成人工医学复核"}, 400)
+                changed = any(k in body and it.get(k) != body[k] for k in ("prompt", "think", "answer"))
+                if changed:
+                    it["llm_audit"] = {"ran": False, "pass_all": False, "severity": "pending"}
+                    it["medical_review"] = None
+                    if it["review_status"] != "quarantined":
+                        it["review_status"] = "needs_review"
+                for k in ("prompt", "think", "answer", "reviewer_note"):
+                    if k in body:
+                        it[k] = body[k]
+                if not issue:
+                    it["prog_audit"] = run_rulebook_programmatic_audit(it, gap, rules)
+                if action == "approved":
+                    if not it.get("answer", "").strip() or not it.get("prompt", "").strip():
+                        return self._send_json({"error": "请补全提问和回答"}, 400)
+                    if not it["prog_audit"]["pass"]:
+                        return self._send_json({"error": "仍有阻断项，请保存修订并查看检查明细。"}, 400)
+                    it["medical_review"] = {"confirmed": True, "digest": hg.review_digest(it),
+                                            "at": datetime.now().isoformat(timespec="seconds")}
+                if action:
+                    it["review_status"] = action
                 save_state(st)
                 return self._send_json({"ok": True, "workspace": st})
 
             if path == "/api/items/batch_approve_clean":
-                st = load_state()
-                cnt = 0
-                for it in st["items"]:
-                    pg_ok = it.get("prog_audit", {}).get("pass", False)
-                    llm_ok = (not it.get("llm_audit", {}).get("ran", False)) or it.get("llm_audit", {}).get("pass_all", False)
-                    if pg_ok and llm_ok and it.get("review_status") in ("pending", "needs_review"):
-                        it["review_status"] = "approved"
-                        cnt += 1
-                save_state(st)
-                return self._send_json({"ok": True, "approved": cnt, "workspace": st})
+                # Keep the legacy response shape, without inferring medical review from rule results.
+                return self._send_json({"ok": True, "approved": 0, "workspace": load_state(),
+                                        "message": "请逐条完成人工医学复核，不能按程序检查结果批量放行"})
 
             if path == "/api/items/delete":
                 st = load_state()

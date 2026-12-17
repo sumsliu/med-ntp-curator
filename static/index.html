@@ -13,13 +13,13 @@
     --border-strong: #CBD5E1;
     --ink: #0F172A;
     --ink-2: #334155;
-    --muted: #64748B;
+    --muted: #52637B;
     --brand: #1D4ED8;
     --brand-hover: #1E40AF;
     --brand-soft: #EFF6FF;
-    --emerald: #059669;
+    --emerald: #047857;
     --emerald-soft: #ECFDF5;
-    --amber: #D97706;
+    --amber: #995113;
     --amber-soft: #FFFBEB;
     --crimson: #DC2626;
     --crimson-soft: #FEF2F2;
@@ -199,6 +199,7 @@
   .gap-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
   .gap-title { font-size: 14.5px; font-weight: 700; color: var(--ink); margin: 0 0 4px; }
   .gap-desc { font-size: 12.8px; color: var(--ink-2); margin: 0 0 10px; line-height: 1.5; }
+  .query-hint { color: #92400E; font-size: 12px; margin-top: 5px; }
   .ev-box {
     margin-top: 10px; border: 1px solid var(--border); border-radius: 9px;
     background: var(--surface-subtle); padding: 12px 14px;
@@ -299,15 +300,130 @@
     position: fixed; right: 24px; bottom: 24px; z-index: 120;
     background: #0F172A; color: #fff; padding: 11px 16px; border-radius: 10px;
     font-size: 13px; font-weight: 550; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.25);
-    display: none; max-width: 420px;
+    display: none; pointer-events: none; max-width: min(420px, calc(100vw - 48px));
   }
   .toast.show { display: block; animation: fadeIn 0.16s ease; }
   .empty-state {
     text-align: center; padding: 48px 20px; color: var(--muted); font-size: 13.5px;
   }
+  /* Keep the same reading order across wide and narrow workspaces. */
+  .main, .sidebar, .page *, .topbar *, .modal * { min-width: 0; overflow-wrap: anywhere; }
+  .btn { justify-content: center; min-height: 38px; line-height: 1.45; text-decoration: none; }
+  .btn-sm { min-height: 32px; }
+  :is(button, a, summary, [tabindex]):focus-visible, .switch:focus-within {
+    outline: 3px solid #2563EB; outline-offset: 2px;
+  }
+  .page-head h1:focus { outline: none; }
+  .page-head > div:first-child { flex: 1 1 360px; }
+  .page-head p, .gap-desc, .source-meta, .export-state p, .export-options p {
+    font-size: 13px; line-height: 1.65; color: var(--muted);
+  }
+  .card-title, .gap-header, .gap-header > div > div:first-child, .gap-card > div:first-child,
+  .gap-card > div:first-child > div:first-child { flex-wrap: wrap; gap: 8px; }
+  .gap-header > div:first-child { flex-basis: 340px !important; }
+  .badge, .nav-badge { max-width: 100%; }
+  .nav-left, .nav-badge, .metric-pill { white-space: nowrap; }
+  .nav-left, .nav-badge { flex-shrink: 0; }
+  .nav-item { flex-wrap: wrap; row-gap: 4px; }
+  .ev-text, .pane-read, .pane-box textarea { font-size: 13px; line-height: 1.65; }
+  .source-meta { margin: 6px 0; white-space: normal; }
+  .source-meta summary { color: var(--brand); cursor: pointer; padding: 4px 0; }
+  .ev-box .mono { margin: 5px 0; color: var(--muted); }
+  .ev-box:focus { border-color: var(--brand); }
+  .q-item { background: var(--surface); width: 100%; display: block; text-align: left; color: inherit; }
+  .q-item > div { flex-wrap: wrap; gap: 5px; }
+  .review-grid { min-height: 0; grid-template-columns: 270px 1fr; align-items: start; }
+  .queue-filters { padding: 9px 6px; gap: 3px; }
+  .qfilter { padding: 5px 6px; min-height: 30px; }
+  .queue-panel { max-height: max(260px, calc(100vh - 210px)); }
+  .pane-box label { min-height: 34px; }
+  .pane-box textarea, .pane-read { flex: 1; }
+  .clean-banner { background: var(--surface-subtle); color: var(--ink-2); border-color: var(--border); }
+  .export-options .card, #tab-gaps > .grid-2 > .card { display: flex; flex-direction: column; }
+  #tab-gaps > .grid-2 > .card > button { margin-top: auto; align-self: start; }
+  .export-options h2 { font-size: 15px; margin: 0; }
+  .export-options p { text-wrap: pretty; flex: 1; margin: 8px 0 18px; }
+  .export-options .actions .btn { flex: 1; }
+  .export-state { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  #compact-clear { display: none; }
+  .export-state strong { font-size: 15px; }
+  .export-state p { margin: 5px 0 0; }
+  .export-options .btn:disabled { background: #E2E8F0; color: #475569; border-color: #CBD5E1; opacity: 1; box-shadow: none; }
+  dialog.modal { border: none; color: var(--ink); width: min(600px, 92vw); }
+  dialog::backdrop { background: rgb(15 23 42 / .45); }
+  .rule-pattern { white-space: pre-wrap; }
+  @media (max-width: 1279px) {
+    .shell { grid-template-columns: 214px minmax(0, 1fr); }
+    .main { padding: 22px 20px 40px; }
+    .tri-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .pane-box:first-child { grid-column: 1 / -1; }
+    .pane-read { flex: auto; min-height: 100px; max-height: 240px; }
+    .pane-box label { min-height: 0; }
+    .nav-item { padding-inline: 8px; }
+  }
   @media (max-width: 1100px) {
-    .tri-cols, .grid-2, .grid-4, .review-grid { grid-template-columns: 1fr; }
-    .shell { grid-template-columns: 196px 1fr; }
+    .brand-sub { display: none; }
+    .grid-2, .review-grid { grid-template-columns: 1fr; }
+    .queue-panel { max-height: 260px; }
+    .grid-3:not(.export-options) { grid-template-columns: repeat(auto-fit,minmax(min(100%, 216px),1fr)); }
+    .export-options .card { padding: 15px; }
+    .export-options .btn { padding-inline: 8px; }
+  }
+  @media (max-width: 940px) {
+    body { display: flex; flex-direction: column; }
+    .topbar { position: static; flex: none; height: auto; padding: 10px 15px; gap: 8px; }
+    .top-metrics .metric-pill { display: none; }
+    .shell { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+    .sidebar { flex: none; border: 0; padding: 6px 12px; border-bottom: 1px solid var(--border); }
+    .sidebar > div:first-child { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+    .sidebar-footer, .nav-group-label { display: none; }
+    #compact-clear { display: inline-flex; }
+    .nav-item { margin: 0; font-size: 13px; padding: 7px; min-height: 36px; }
+    .nav-left { gap: 6px; }
+    .main { padding: 18px 16px 40px; flex: 1; }
+    .page-head { margin-bottom: 15px; gap: 10px; }
+    .page-head h1 { font-size: 20px; }
+    .grid-4 { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .stat-tile { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; }
+    .stat-val { font-size: 22px; margin: 0; }
+  }
+  @media (max-width: 720px) {
+    .nav-badge { display: none; }
+    .nav-item { justify-content: center; }
+    .tri-cols, .export-options { grid-template-columns: 1fr; }
+    .export-options { gap: 12px; }
+    .export-options .card { display: grid; grid-template-columns: 1fr 185px; gap: 5px 14px; margin: 0; }
+    .export-options p { margin: 0; }
+    .export-options .card > :last-child { grid-column: 2; grid-row: 1 / 3; align-self: start; margin-top: 6px; }
+    .card, .gap-card, .inspector-panel, .modal { padding: 14px; }
+    .gap-header > div:first-child { flex-basis: 100% !important; }
+    .pane-box textarea { min-height: 180px; }
+    .btn-sm, .qfilter { min-height: 36px; }
+  }
+  @media (max-width: 500px) {
+    .topbar { padding: 8px 10px; }
+    .brand-title { font-size: 13px; }
+    .brand-wrap { gap: 6px; }
+    .logo-box { display: none; }
+    .top-metrics { flex-shrink: 0; }
+    .sidebar { padding: 5px; }
+    .step-num { display: none; }
+    .nav-item { font-size: 12px; padding: 4px 1px; }
+    .main { padding-inline: 12px; }
+    .stat-tile { padding: 10px; }
+    .export-options .card { display: flex; gap: 10px; }
+    .export-options .card > :last-child { align-self: stretch; margin-top: 0; }
+    .actions .btn { min-height: 40px; }
+    .ev-box { padding: 10px; }
+    .grid-2, .grid-3 { gap: 10px; }
+  }
+  @media (max-height: 500px) {
+    body { display: block; }
+    .shell { height: auto; }
+    .topbar { position: static; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .page.active, .toast.show { animation: none; }
   }
 </style>
 </head>
@@ -322,7 +438,7 @@
     </div>
     <div>
       <div class="brand-title">MedCurator · 临床 NTP 知识清洗工坊</div>
-      <div class="brand-sub">Open-Source 循证医学知识检索 · 规则库对抗清洗 · 标准 NTP 认证导出</div>
+      <div class="brand-sub">Open-Source 循证医学知识检索 · 规则库对抗清洗 · NTP 样本导出</div>
     </div>
   </div>
   <div class="top-metrics">
@@ -343,11 +459,11 @@
         <span class="nav-badge" id="b-gaps">0</span>
       </button>
       <button class="nav-item" data-tab="retrieve" onclick="switchTab('retrieve')">
-        <span class="nav-left"><span class="step-num">2</span>权威联网检索</span>
+        <span class="nav-left"><span class="step-num">2</span>检索与选用</span>
         <span class="nav-badge" id="b-retrieved">0</span>
       </button>
       <button class="nav-item" data-tab="synthesize" onclick="switchTab('synthesize')">
-        <span class="nav-left"><span class="step-num">3</span>三形态循证生成</span>
+        <span class="nav-left"><span class="step-num">3</span>生成草稿</span>
         <span class="nav-badge" id="b-items">0</span>
       </button>
       <button class="nav-item" data-tab="audit" onclick="switchTab('audit')">
@@ -355,7 +471,7 @@
         <span class="nav-badge" id="b-review">0</span>
       </button>
       <button class="nav-item" data-tab="export" onclick="switchTab('export')">
-        <span class="nav-left"><span class="step-num">5</span>认证语料导出</span>
+        <span class="nav-left"><span class="step-num">5</span>语料导出</span>
         <span class="nav-badge" id="b-export">0</span>
       </button>
 
@@ -367,10 +483,10 @@
     </div>
 
     <div class="sidebar-footer">
-      <div><b>永久固化护栏已启用</b></div>
-      <div>• OpenFDA 句末安全无截断</div>
-      <div>• 标准 ChatML 系统前缀强对齐</div>
-      <div>• 零截断全文临床对抗审计</div>
+      <div><b>材料核对提示</b></div>
+      <div>• OpenFDA 仅提供说明书节选</div>
+      <div>• PubMed 仅提供摘要</div>
+      <div>• 医学结论需人工核对</div>
       <div style="margin-top:8px;">
         <button class="btn btn-sm" style="width:100%; justify-content:center;" onclick="clearWorkspace()">清空当前项目工作台</button>
       </div>
@@ -387,21 +503,22 @@
         </div>
         <div class="actions">
           <button class="btn btn-soft" onclick="loadDemoGaps()">✨ 载入 5 条经典临床缺陷示例</button>
-          <button class="btn btn-primary" onclick="switchTab('retrieve')">下一步：联网检索权威知识 →</button>
+          <button class="btn btn-primary" onclick="switchTab('retrieve')">下一步：检索并选用材料 →</button>
         </div>
       </div>
 
       <div class="grid-2">
         <div class="card">
-          <div class="card-title"><span>批量上传缺陷报告 / 盲区文件</span><span class="badge b-blue">自动提取药物名与检索词</span></div>
-          <div id="dropzone" class="dropzone" onclick="document.getElementById('file-input').click()">
+          <div class="card-title"><span>批量上传缺陷报告 / 盲区文件</span><span class="badge b-blue">自动提取药物名，检索式可编辑</span></div>
+          <div id="dropzone" class="dropzone" role="button" tabindex="0"
+               onkeydown="if (event.key === 'Enter' || event.key === ' ') {event.preventDefault();this.click();}" onclick="document.getElementById('file-input').click()">
             <div class="dropzone-icon">📄</div>
             <div class="dropzone-title">拖拽文件到此处，或点击选择本地文件</div>
             <div class="dropzone-sub">支持 JSON / JSONL / CSV / Markdown 审计表 / 纯文本逐行缺陷列表</div>
             <input id="file-input" type="file" accept=".json,.jsonl,.csv,.md,.txt" style="display:none" onchange="handleFileUpload(this.files[0])" />
           </div>
           <div class="form-row" style="margin-top:14px;">
-            <label class="field-label">或直接粘贴多行缺陷文本（每行一条知识缺口）</label>
+            <label class="field-label">粘贴多行缺陷（每行一条，中文检索式建议在步骤 2 改用英文）</label>
             <textarea id="paste-box" rows="4" placeholder="例如：&#10;头孢曲松早产新生儿经后胎龄 41 周禁忌与含钙静脉液 ≤28 日龄禁忌&#10;环硅酸锆钠 LOKELMA 与其他口服药间隔 2 小时要求"></textarea>
           </div>
           <button class="btn btn-primary" onclick="importPastedText()">解析并加入缺陷队列</button>
@@ -441,6 +558,7 @@
           <span class="badge b-slate">可随时修改药物名与 PubMed 检索式</span>
         </div>
         <div id="gaps-list"></div>
+        <button class="btn btn-sm" id="compact-clear" onclick="clearWorkspace()">清空当前项目工作台</button>
       </div>
     </section>
 
@@ -448,12 +566,12 @@
     <section id="tab-retrieve" class="page">
       <div class="page-head">
         <div>
-          <h1>② 权威医学知识联网检索与无截断下载</h1>
-          <p>实时拉取 US OpenFDA 官方药品说明书（保留 Brand / Route / EffectiveTime / SetID，绝不半句截断）与 NCBI PubMed 完整摘要。</p>
+          <h1>② 检索与选用材料</h1>
+          <p>可检索或手动添加材料。只选用与问题相关的内容，医学复核在步骤 4 完成。</p>
         </div>
         <div class="actions">
-          <button class="btn btn-primary" id="btn-retrieve-all" onclick="retrieveAll()">🌐 一键联网检索全部单元</button>
-          <button class="btn btn-emerald" onclick="switchTab('synthesize')">下一步：三形态循证生成 →</button>
+          <button class="btn btn-primary" id="btn-retrieve-all" onclick="retrieve()">检索全部单元</button>
+          <button class="btn btn-emerald" onclick="switchTab('synthesize')">下一步：生成草稿 →</button>
         </div>
       </div>
       <div id="retrieve-list"></div>
@@ -463,16 +581,17 @@
     <section id="tab-synthesize" class="page">
       <div class="page-head">
         <div>
-          <h1>③ 三形态临床展开与循证生成</h1>
-          <p>将每条权威知识单元展开为直接问答、床旁病例、边界反例三种形态，并遵循零外部背景回声与标准推理模板规范。</p>
+          <h1>③ 生成候选草稿</h1>
+          <p>仅使用步骤 2 中人工选用的材料。选用只表示相关，生成的草稿仍需人工核对医学内容。</p>
         </div>
         <div class="actions">
-          <button class="btn btn-emerald" onclick="switchTab('audit')">下一步：全文审计与人工复核 →</button>
+          <button class="btn btn-emerald" onclick="switchTab('audit')">下一步：规则检查与人工复核 →</button>
         </div>
       </div>
 
       <div class="card">
-        <div class="card-title"><span>生成参数配置</span><span class="badge b-blue" id="synth-engine-badge">引擎：127.0.0.1:8000</span></div>
+        <div class="card-title"><span>选择生成方式</span><button class="btn btn-sm" onclick="openSettings()">检查引擎配置</button></div>
+        <p id="synth-engine-badge" class="gap-desc"></p>
         <div class="grid-3" style="margin-bottom:14px;">
           <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;cursor:pointer;">
             <input type="checkbox" id="fmt-direct" checked /> 直接临床问答 (`direct_qa`)
@@ -485,10 +604,11 @@
           </label>
         </div>
         <div class="actions">
-          <button class="btn btn-primary" id="btn-synth-llm" onclick="runSynthesize(true)">⚡ 调用已配置引擎批量循证生成</button>
-          <button class="btn" id="btn-synth-draft" onclick="runSynthesize(false)">📝 离线生成结构化草稿（无需连模型，适合手工精修）</button>
+          <button class="btn btn-primary" id="btn-synth-llm" aria-describedby="synth-engine-badge synth-ready" onclick="runSynthesize(true)" disabled>用模型生成</button>
+          <button class="btn" id="btn-synth-draft" onclick="runSynthesize(false)" disabled>离线生成草稿</button>
         </div>
-        <div id="synth-status" style="margin-top:10px;font-size:12.5px;color:var(--muted);"></div>
+        <p id="synth-ready" class="gap-desc" style="margin-top:10px;"></p>
+        <div id="synth-status" role="status" style="margin-top:10px;font-size:12.5px;color:var(--muted);"></div>
       </div>
 
       <div class="card">
@@ -501,13 +621,13 @@
     <section id="tab-audit" class="page">
       <div class="page-head">
         <div>
-          <h1>④ 规则库全文审计与人工复核工作台</h1>
-          <p>动态调用「清洗规则库」全部启用规则执行零截断全文检查；人工可三栏对照修订、一键放行或隔离，并将新发现直接沉淀为规则。</p>
+          <h1>④ 检查与医学复核</h1>
+          <p>逐条对照生成时的材料核对回答。自动检查只提供线索。</p>
         </div>
         <div class="actions">
-          <button class="btn btn-soft" onclick="runAudit(false)">⚡ 跑程序化硬规则审计</button>
-          <button class="btn btn-primary" id="btn-adv-audit" onclick="runAudit(true)">🔬 跑零截断全文临床对抗审计 (LLM)</button>
-          <button class="btn btn-emerald" onclick="batchApproveClean()">✅ 批量放行零告警项</button>
+          <button class="btn btn-soft" onclick="runAudit(false)">运行规则检查</button>
+          <button class="btn btn-primary" id="btn-adv-audit" onclick="runAudit(true)">🔬 运行模型辅助检查 (LLM)</button>
+          <button class="btn btn-primary" onclick="switchTab('export')">查看导出资格 →</button>
         </div>
       </div>
 
@@ -524,7 +644,7 @@
         </div>
 
         <div class="inspector-panel" id="review-inspector">
-          <div class="empty-state">请从左侧队列选择一条样本，三栏同步核对「权威原文 / &lt;think&gt; 思考链 / 最终临床回答」。</div>
+          <div class="empty-state">请从左侧队列选择一条样本，三栏同步核对「已选用材料 / &lt;think&gt; 思考链 / 最终临床回答」。</div>
         </div>
       </div>
     </section>
@@ -570,46 +690,63 @@
     <section id="tab-export" class="page">
       <div class="page-head">
         <div>
-          <h1>⑤ NTP 认证语料打包导出</h1>
-          <p>仅打包人工已「放行」的高纯度样本，自动注入标准系统推理前缀、校验 meta.n_total 一致性并生成 SHA-256 指纹。</p>
+          <h1>⑤ NTP 语料打包导出</h1>
+          <p>仅导出已逐条人工复核、内容未改动且来源仍有效的样本。</p>
         </div>
       </div>
 
       <div class="grid-4" style="margin-bottom:16px;">
-        <div class="stat-tile"><div class="stat-lbl">已放行可入训 NTP 条目</div><div class="stat-val" style="color:var(--emerald)" id="ex-approved">0</div></div>
-        <div class="stat-tile"><div class="stat-lbl">覆盖独立知识单元</div><div class="stat-val" style="color:var(--brand)" id="ex-units">0</div></div>
-        <div class="stat-tile"><div class="stat-lbl">已隔离拦截条目</div><div class="stat-val" style="color:var(--crimson)" id="ex-quar">0</div></div>
-        <div class="stat-tile"><div class="stat-lbl">待复核条目</div><div class="stat-val" style="color:var(--amber)" id="ex-pend">0</div></div>
+        <div class="stat-tile"><div class="stat-lbl">可导出样本</div><div class="stat-val" style="color:var(--emerald)" id="ex-approved">0</div></div>
+        <div class="stat-tile"><div class="stat-lbl">覆盖单元</div><div class="stat-val" style="color:var(--brand)" id="ex-units">0</div></div>
+        <div class="stat-tile"><div class="stat-lbl">已隔离</div><div class="stat-val" style="color:var(--crimson)" id="ex-quar">0</div></div>
+        <div class="stat-tile"><div class="stat-lbl">待处理</div><div class="stat-val" style="color:var(--amber)" id="ex-pend">0</div></div>
       </div>
 
-      <div class="card">
-        <div class="card-title"><span>导出前固化护栏自检清单</span><span class="badge b-emerald">Export-Time Enforced</span></div>
-        <div class="grid-3" id="export-checklist"></div>
-      </div>
-
-      <div class="grid-3">
+      <div id="export-checklist" class="card export-state" role="status"></div>
+      <div class="grid-3 export-options">
         <div class="card">
-          <div class="card-title"><span>📦 标准临床 NTP 认证包</span><span class="badge b-emerald">推荐入训</span></div>
-          <p style="font-size:12.5px;color:var(--muted);line-height:1.6;">标准 ChatML <code>prefix + target</code> 结构，100% 附带对齐系统前缀、<code>meta.n_total</code> 一致性与 SHA-256 校验指纹。</p>
-          <a class="btn btn-primary" href="/api/export/ntp" style="text-decoration:none;width:100%;justify-content:center;">⬇ 下载认证 NTP JSON</a>
+          <h2>NTP 样本包</h2>
+          <p>打包时添加 ChatML 前缀并计算 SHA-256。</p>
+          <button id="download-ntp" class="btn btn-primary" onclick="downloadPackage()" disabled>下载 NTP JSON</button>
         </div>
         <div class="card">
-          <div class="card-title"><span>📋 临床审计报告 (Markdown)</span><span class="badge b-blue">可归档复核</span></div>
-          <p style="font-size:12.5px;color:var(--muted);line-height:1.6;">完整记录已放行总表、隔离样本明细、触发规则编号与临床审核批注，方便团队复盘与留痕。</p>
-          <a class="btn btn-soft" href="/api/export/audit_md" style="text-decoration:none;width:100%;justify-content:center;">⬇ 下载审计报告 .md</a>
+          <h2>审计报告</h2>
+          <p>查看可导出条目、隔离记录与复核批注。</p>
+          <a class="btn" href="/api/export/audit_md">下载报告 .md</a>
         </div>
         <div class="card">
-          <div class="card-title"><span>🚫 隔离清单 & 当前规则库</span><span class="badge b-crimson">防回流资产</span></div>
-          <p style="font-size:12.5px;color:var(--muted);line-height:1.6;">导出本次全部隔离样本注册表及最新迭代的清洗规则库 JSON，防止缺陷样本误入 DPO 或下一轮训练。</p>
-          <div style="display:flex;gap:8px;">
-            <a class="btn btn-crimson" href="/api/export/quarantine" style="text-decoration:none;flex:1;justify-content:center;">隔离清单</a>
-            <a class="btn" href="/api/export/rules" style="text-decoration:none;flex:1;justify-content:center;">规则库 JSON</a>
+          <h2>隔离清单与规则</h2>
+          <p>分别保存隔离样本与当前规则库。</p>
+          <div class="actions">
+            <a class="btn" href="/api/export/quarantine">隔离清单</a>
+            <a class="btn" href="/api/export/rules">规则库</a>
           </div>
         </div>
       </div>
     </section>
   </main>
 </div>
+
+<dialog id="manual-dialog" class="modal" aria-labelledby="manual-heading">
+  <form id="manual-form" onsubmit="saveManual(event)">
+    <div class="modal-head"><h2 id="manual-heading">添加人工材料</h2>
+      <button type="button" class="btn btn-sm" onclick="this.closest('dialog').close()">取消</button></div>
+    <div class="form-row"><label class="field-label" for="manual-title">来源标题</label>
+      <input type="text" name="title" id="manual-title" required maxlength="240" autofocus></div>
+    <div class="form-row"><label class="field-label" for="manual-url">来源 URL</label>
+      <input type="url" name="url" id="manual-url" required maxlength="2048" placeholder="https://example.org/…"></div>
+    <div class="grid-2">
+      <div class="form-row"><label class="field-label" for="manual-section">章节（与版本至少填一项）</label>
+        <input type="text" id="manual-section" name="section" maxlength="160"></div>
+      <div class="form-row"><label class="field-label" for="manual-version">版本或日期</label>
+        <input type="text" id="manual-version" name="version" maxlength="100"></div>
+    </div>
+    <label class="field-label" for="manual-text">短摘录（最多 2000 字）</label>
+    <textarea id="manual-text" name="text" rows="5" required maxlength="2000"></textarea>
+    <p role="alert" id="manual-error" class="query-hint"></p>
+    <button class="btn btn-primary" type="submit">保存为待核对</button>
+  </form>
+</dialog>
 
 <!-- SETTINGS MODAL -->
 <div class="modal-backdrop" id="modal-settings">
@@ -618,7 +755,7 @@
       <h2>⚙ 推理与对抗审计引擎配置</h2>
       <button class="btn btn-sm" onclick="closeModal('modal-settings')">✕</button>
     </div>
-    <p style="font-size:12.5px;color:var(--muted);margin-top:0;">用于步骤 3 循证生成与步骤 4 全文临床对抗审计（支持本地 vLLM、Ollama 或任意 OpenAI 兼容接口；不连引擎时，步骤 1/2/4 程序化规则与离线草稿仍可 100% 独立运行）。</p>
+    <p style="font-size:12.5px;color:var(--muted);margin-top:0;">用于步骤 3 循证生成与步骤 4 模型辅助检查（支持本地 vLLM、Ollama 或任意 OpenAI 兼容接口；不连引擎时，步骤 1/2/4 程序化规则与离线草稿仍可 100% 独立运行）。</p>
     <div class="form-row">
       <label class="field-label">API Endpoint URL</label>
       <input type="url" id="s-url" placeholder="http://127.0.0.1:8000/v1/chat/completions" />
@@ -661,7 +798,7 @@
         <label class="field-label">规则类别</label>
         <select id="r-cat" onchange="toggleRuleTypeUI()">
           <option value="programmatic">程序化硬规则（正则实时拦截）</option>
-          <option value="clinical_adversarial">临床对抗审计准则（全文 LLM 审）</option>
+          <option value="clinical_adversarial">临床对抗审计准则（LLM 辅助）</option>
         </select>
       </div>
     </div>
@@ -683,7 +820,7 @@
           <option value="both">思考链 + 最终回答</option>
           <option value="answer">仅最终回答</option>
           <option value="think">仅思考链</option>
-          <option value="evidence">权威原文</option>
+          <option value="evidence">已选用材料</option>
         </select>
       </div>
     </div>
@@ -706,7 +843,7 @@
   </div>
 </div>
 
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
 let STATE = { workspace: { gaps: [], items: [], settings: {} }, rulebook: { version: '1.0.0', rules: [], history: [] } };
@@ -742,11 +879,21 @@ async function refreshAll() {
   renderAll();
 }
 
-function switchTab(tab) {
+async function switchTab(tab) {
+  await gapSave;
   currentTab = tab;
+  document.getElementById('toast').classList.remove('show');
   document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p.id === 'tab-' + tab));
   renderAll();
+  const heading = document.querySelector('.page.active h1');
+  heading.tabIndex = -1;
+  heading.focus({preventScroll:true});
+  document.querySelector('.main').scrollTop = 0;
+  document.querySelectorAll('.nav-item').forEach(b => {
+    if (b.dataset.tab === tab) b.setAttribute('aria-current', 'step');
+    else b.removeAttribute('aria-current');
+  });
 }
 
 function renderAll() {
@@ -756,8 +903,12 @@ function renderAll() {
   const items = ws.items || [];
   const rules = rb.rules || [];
 
-  const nRet = gaps.filter(g => (g.evidence_items || []).length > 0).length;
-  const nApp = items.filter(i => i.review_status === 'approved').length;
+  const nSelected = gaps.filter(g => selectedEvidence(g).length).length;
+  const nApp = items.filter(i => i.exportable).length;
+  document.getElementById('btn-retrieve-all').disabled = !gaps.length;
+  document.querySelectorAll('#tab-audit .page-head button[onclick^="runAudit"]').forEach(b => {
+    b.disabled = !items.some(it => !it.source_issue);
+  });
   const nQuar = items.filter(i => i.review_status === 'quarantined').length;
   const nRev = items.filter(i => i.review_status === 'needs_review' || i.review_status === 'pending').length;
 
@@ -767,19 +918,48 @@ function renderAll() {
   document.getElementById('m-rules').textContent = 'v' + (rb.version || '1.0.0');
 
   document.getElementById('b-gaps').textContent = gaps.length;
-  document.getElementById('b-retrieved').textContent = nRet + '/' + gaps.length;
+  document.getElementById('b-retrieved').textContent = '已选 ' + nSelected + '/' + gaps.length;
   document.getElementById('b-items').textContent = items.length;
   document.getElementById('b-review').textContent = nRev;
   document.getElementById('b-export').textContent = nApp;
   document.getElementById('b-rules').textContent = rules.filter(r => r.enabled).length + '/' + rules.length;
-  document.getElementById('synth-engine-badge').textContent = '引擎：' + ((ws.settings && ws.settings.llm_url) ? ws.settings.llm_url.replace(/^https?:\/\//, '').split('/')[0] : '未配置');
-
   renderGaps();
   renderRetrieve();
-  renderSynthesize();
+  renderSynthesize(nSelected);
   renderAudit();
   renderRules();
   renderExport();
+  document.querySelectorAll('label.field-label:not([for])').forEach(label => {
+    const id = label.nextElementSibling?.id;
+    if (id) label.htmlFor = id;
+  });
+}
+
+function queryHint(query, title) {
+  const value = query.trim() || title;
+  return /[\u3400-\u9fff]/.test(value)
+    ? '检索式含中文，PubMed 可能漏检或返回偏题结果。建议改用英文关键词或 MeSH 术语。'
+    : '';
+}
+
+function selectedEvidence(g) {
+  return (g.evidence_items || []).filter(e => e.selection === 'selected' && (e.text || '').trim());
+}
+
+function sourceLabel(e) {
+  if (e.source_type === 'PubMed') return 'PubMed 摘要';
+  if (e.source_type === 'OpenFDA') return 'OpenFDA 说明书节选';
+  if (e.source_type === 'Manual') return '人工摘录';
+  return e.source_type || '来源未标注';
+}
+
+function resultBadge(g) {
+  const evs = g.evidence_items || [];
+  if (!evs.length) return '<span class="badge b-slate">' + (g.retrieved_at ? '未取回结果' : '待检索') + '</span>';
+  const selected = selectedEvidence(g).length;
+  const excluded = evs.filter(e => e.selection === 'excluded').length;
+  const pending = evs.length - selected - excluded;
+  return `<span class="badge ${pending ? 'b-amber' : 'b-slate'}">材料 ${evs.length} · 待核对 ${pending} · 已选用 ${selected} · 已排除 ${excluded}</span>`;
 }
 
 function renderGaps() {
@@ -797,15 +977,17 @@ function renderGaps() {
           <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px;flex-wrap:wrap;">
             <span class="badge b-slate mono">${esc(g.id)}</span>
             <span class="badge b-blue">${esc(g.domain)}</span>
-            <span class="badge ${(g.evidence_items||[]).length ? 'b-emerald' : 'b-amber'}">${(g.evidence_items||[]).length ? '已获 ' + g.evidence_items.length + ' 份权威原文' : '待联网检索'}</span>
+            ${resultBadge(g)}
             ${(g.drugs||[]).map(d => `<span class="badge b-violet">💊 ${esc(d)}</span>`).join('')}
           </div>
           <div class="gap-title">${esc(g.title)}</div>
           <div class="gap-desc">${esc(g.defect_desc)}</div>
-          <div class="mono" style="color:var(--muted);">PubMed 检索式：${esc(g.pubmed_query)}</div>
+          <div class="mono" style="color:var(--muted);">PubMed 检索式：${esc(g.pubmed_query || g.title)}</div>
+          <div class="query-hint">${queryHint(g.pubmed_query || '', g.title)}</div>
         </div>
         <div class="actions">
-          <button class="btn btn-sm btn-soft" onclick="retrieveOne('${esc(g.id)}')">🌐 检索</button>
+          <button class="btn btn-sm" onclick="editQuery('${esc(g.id)}')">编辑检索式</button>
+          <button class="btn btn-sm btn-soft" onclick="retrieve('${esc(g.id)}')">🌐 检索</button>
           <button class="btn btn-sm btn-crimson" onclick="deleteGap('${esc(g.id)}')">删除</button>
         </div>
       </div>
@@ -813,11 +995,43 @@ function renderGaps() {
   `).join('');
 }
 
+async function editQuery(id) {
+  await switchTab('retrieve');
+  const field = document.getElementById('query-' + id);
+  field.scrollIntoView({ block: 'center' });
+  field.focus();
+}
+
+function sourceLink(e) {
+  if (!/^https?:\/\/[^\s\\<>"'\x00-\x1f\x7f]+$/i.test(e.url || '') ||
+      /%(?![0-9a-f]{2})|%(?:0[0-9a-f]|1[0-9a-f]|7f)/i.test(e.url)) return '';
+  try {
+    const url = new URL(e.url);
+    if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && url.port !== '0')
+      return `<a class="btn btn-sm" href="${esc(url.href)}" target="_blank" rel="noopener noreferrer">查看来源 ↗</a>`;
+  } catch { /* Legacy records may have no valid link. */ }
+  return '';
+}
+
+function sourceDetails(e) {
+  if (e.source_type === 'Manual')
+    return `<div class="source-meta">章节：${esc(e.section || '未记录')} · 版本：${esc(e.version || '未记录')}<br>${esc(e.url)}</div>`;
+  if (e.source_type !== 'OpenFDA') return '';
+  const names = xs => Array.isArray(xs) ? esc(xs.join('、') || '无') : '未记录';
+  const clipped = e.truncated_sections;
+  return `<div class="source-meta">标签版本 ${esc(e.version || '未知')} · 生效日期 ${esc(e.effective_time || '未知')} · Set ID ${esc(e.set_id || '未知')}
+    <div class="query-hint">仅为节选 · ${clipped?.length ? '已截断：'+names(clipped) : clipped ? '已取章节未检测到本地截断' : '截断情况未记录'}</div>
+    <details><summary>提取范围与来源 · ${(e.sections || []).length} 个章节</summary>
+      已取字段：${names(e.sections)}<br>响应缺失或为空：${names(e.missing_sections)}<br>
+      返回但未提取：${names(e.omitted_fields)}<br>记录 ID：${esc(e.label_id || '未知')} · 厂商：${esc(e.manufacturer || '未知')}
+    </details></div>`;
+}
+
 function renderRetrieve() {
   const gaps = STATE.workspace.gaps || [];
   const box = document.getElementById('retrieve-list');
   if (!gaps.length) {
-    box.innerHTML = '<div class="card"><div class="empty-state">请先在步骤 1 导入知识缺陷单元。</div></div>';
+    box.innerHTML = `<div class="card"><div class="empty-state"><button class="btn btn-soft" onclick="switchTab('gaps')">去录入问题 →</button></div></div>`;
     return;
   }
   box.innerHTML = gaps.map(g => {
@@ -829,51 +1043,86 @@ function renderRetrieve() {
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px;">
               <span class="badge b-slate mono">${esc(g.id)}</span>
               <span class="badge b-blue">${esc(g.domain)}</span>
-              <span class="badge ${evs.length ? 'b-emerald' : 'b-amber'}">${evs.length ? '已锚定 ' + evs.length + ' 条权威证据' : '尚未检索'}</span>
+              ${resultBadge(g)}
             </div>
             <div class="gap-title">${esc(g.title)}</div>
           </div>
-          <button class="btn btn-sm btn-primary" onclick="retrieveOne('${esc(g.id)}')">🔄 重新联网拉取</button>
+          <div class="actions">
+            <button class="btn btn-sm" onclick="openManual('${esc(g.id)}')">＋ 添加人工材料</button>
+            <button class="btn btn-sm btn-primary" onclick="retrieve('${esc(g.id)}')">${g.retrieved_at ? '重新检索' : '检索此单元'}</button>
+          </div>
         </div>
         <div class="grid-2" style="gap:10px;margin-top:8px;">
           <div>
             <label class="field-label">OpenFDA 药物名（逗号分隔，可微调后重检）</label>
-            <input type="text" value="${esc((g.drugs||[]).join(', '))}" onchange="updateGapField('${esc(g.id)}','drugs',this.value)" />
+            <input type="text" id="drug-${esc(g.id)}" value="${esc((g.drugs||[]).join(', '))}" onchange="updateGapField('${esc(g.id)}','drugs',this.value)" />
           </div>
           <div>
-            <label class="field-label">NCBI PubMed 检索式</label>
-            <input type="text" value="${esc(g.pubmed_query||'')}" onchange="updateGapField('${esc(g.id)}','pubmed_query',this.value)" />
+            <label class="field-label">NCBI PubMed 检索式（可编辑，留空沿用标题）</label>
+            <input type="text" id="query-${esc(g.id)}" value="${esc(g.pubmed_query||'')}" placeholder="${esc(g.title)}"
+              oninput="this.nextElementSibling.textContent=queryHint(this.value,this.placeholder)"
+              onchange="updateGapField('${esc(g.id)}','pubmed_query',this.value.trim())" />
+            <div class="query-hint" role="status">${queryHint(g.pubmed_query || '', g.title)}</div>
           </div>
         </div>
         ${evs.length ? evs.map((e, idx) => `
-          <div class="ev-box">
+          <div class="ev-box" tabindex="-1" id="source-${esc(g.id)}-${idx}">
             <div class="ev-meta">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                <span class="badge ${e.source_type==='OpenFDA' ? 'b-violet' : 'b-blue'}">${esc(e.source_type)}</span>
+                <span class="badge ${e.source_type==='OpenFDA' ? 'b-violet' : 'b-blue'}">${esc(sourceLabel(e))}</span>
+                ${e.selection === 'excluded' ? '<span class="badge b-slate">已排除</span>'
+                  : e.selection === 'selected' && (e.text || '').trim() ? '<span class="badge b-blue">已选用</span>'
+                  : '<span class="badge b-amber">待人工核对</span>'}
                 <b style="font-size:12.8px;">${esc(e.title)}</b>
                 ${e.route ? `<span class="badge b-slate">途径: ${esc(e.route)}</span>` : ''}
-                ${e.effective_time ? `<span class="badge b-slate">版本: ${esc(e.effective_time)}</span>` : ''}
-                ${(e.truncation_flags||[]).length ? `<span class="badge b-crimson">⚠ 截断风险</span>` : `<span class="badge b-emerald">✓ 句末完整无截断</span>`}
               </div>
               <div class="actions">
-                ${e.url ? `<a class="btn btn-sm" href="${esc(e.url)}" target="_blank" style="text-decoration:none;">↗ 核对一手原文</a>` : ''}
-                <button class="btn btn-sm btn-crimson" onclick="removeEvidence('${esc(g.id)}', ${idx})">剔除此错配证据</button>
+                ${sourceLink(e)}
+                ${e.manual_id ? `<button class="btn btn-sm" onclick="openManual('${esc(g.id)}', ${idx})">编辑摘录</button>` : ''}
+                ${e.selection !== 'selected' && (e.text || '').trim() ? `<button class="btn btn-sm btn-primary" onclick="chooseEvidence('${esc(g.id)}', ${idx}, 'selected')">确认相关并选用</button>` : ''}
+                ${e.selection !== 'excluded' ? `<button class="btn btn-sm" onclick="chooseEvidence('${esc(g.id)}', ${idx}, 'excluded')">排除</button>` : ''}
+                ${['selected','excluded'].includes(e.selection) ? `<button class="btn btn-sm" onclick="chooseEvidence('${esc(g.id)}', ${idx}, 'pending')">撤回至待核对</button>` : ''}
               </div>
             </div>
-            <div class="ev-text">${esc(e.text)}</div>
+            ${sourceDetails(e)}
+            ${e.query_term ? `<div class="mono">检索时用词：${esc(e.query_term)}</div>` : ''}
+            <div class="ev-text" tabindex="0">${esc(e.text || '未提取到可选用的正文，请核对来源。')}</div>
           </div>
-        `).join('') : '<div style="margin-top:10px;font-size:12.5px;color:var(--muted);">点击「重新联网拉取」或顶部「一键联网检索全部单元」，自动从 OpenFDA 与 NCBI PubMed 下载无截断原文。</div>'}
+        `).join('') : `<div class="gap-desc">${g.retrieved_at ? '本次未取回材料，请检查检索式或网络后重试。' : '可直接添加人工材料，或核对检索式后检索。'}</div>`}
       </div>
     `;
   }).join('');
 }
 
-function renderSynthesize() {
+let generating = false;
+
+function generationBadge(item) {
+  if (item.generation_mode === 'offline') return '<span class="badge b-amber">离线模板草稿</span>';
+  if (item.generation_mode === 'model') return `<span class="badge b-blue">模型生成 · ${esc(item.generation_model)}</span>`;
+  return '<span class="badge b-slate">生成方式未记录</span>';
+}
+
+function updateGenerationButtons(ready) {
+  document.getElementById('btn-synth-llm').disabled = generating || !ready || !STATE.workspace.generation_target;
+  document.getElementById('btn-synth-draft').disabled = generating || !ready;
+}
+
+function renderSynthesize(ready) {
+  const target = STATE.workspace.generation_target;
+  document.getElementById('synth-engine-badge').textContent = target
+    ? `模型发送目标：${target.endpoint} · 模型：${target.model}。离线草稿仅使用本地模板。`
+    : '未配置有效的模型地址。可检查引擎配置，或直接生成离线草稿。';
+  const gaps = STATE.workspace.gaps || [];
+  document.getElementById('synth-ready').textContent = ready
+    ? `${ready} 个单元可生成，跳过 ${gaps.length-ready} 个未选用材料的单元。`
+    : '请先到步骤 2 核对相关性并选用材料。';
+  updateGenerationButtons(ready);
   const items = STATE.workspace.items || [];
   document.getElementById('synth-count').textContent = items.length;
   const box = document.getElementById('synth-preview-list');
   if (!items.length) {
-    box.innerHTML = '<div class="empty-state">尚未生成 NTP 候选样本。请确保步骤 2 已下载权威原文，再点击上方生成按钮。</div>';
+    box.innerHTML = ready ? '<div class="empty-state">选择生成方式后，草稿会出现在这里。</div>'
+      : `<div class="empty-state"><button class="btn btn-soft" onclick="switchTab('retrieve')">去选用材料 →</button></div>`;
     return;
   }
   box.innerHTML = items.slice(0, 30).map(it => `
@@ -882,6 +1131,7 @@ function renderSynthesize() {
         <div style="display:flex;align-items:center;gap:7px;">
           <span class="badge b-slate mono">${esc(it.id)}</span>
           <span class="badge b-blue">${esc(it.format)}</span>
+          ${generationBadge(it)}
           ${statusBadge(it.review_status)}
         </div>
         <button class="btn btn-sm btn-soft" onclick="openInAudit('${esc(it.id)}')">去复核台精修 →</button>
@@ -901,20 +1151,22 @@ function statusBadge(st) {
 
 function setQueueFilter(qf) {
   queueFilter = qf;
-  document.querySelectorAll('[data-qf]').forEach(b => b.classList.toggle('active', b.dataset.qf === qf));
   renderAudit();
 }
 
 function openInAudit(id) {
   selectedItemId = id;
+  setQueueFilter('all');
   switchTab('audit');
 }
 
 function renderAudit() {
   const items = STATE.workspace.items || [];
+  document.querySelectorAll('[data-qf]').forEach(b => b.classList.toggle('active', b.dataset.qf === queueFilter));
   const filtered = items.filter(it => queueFilter === 'all' || it.review_status === queueFilter);
   const qEl = document.getElementById('review-queue');
   if (!filtered.length) {
+    selectedItemId = null;
     qEl.innerHTML = '<div class="empty-state" style="padding:28px 10px;">当前筛选下暂无样本</div>';
   } else {
     if (!selectedItemId || !filtered.some(x => x.id === selectedItemId)) selectedItemId = filtered[0].id;
@@ -922,7 +1174,8 @@ function renderAudit() {
       const nErr = (it.prog_audit && it.prog_audit.blocking_count) || 0;
       const llmFail = it.llm_audit && it.llm_audit.ran && !it.llm_audit.pass_all;
       return `
-        <div class="q-item ${it.id === selectedItemId ? 'selected' : ''}" onclick="selectedItemId='${esc(it.id)}';renderAudit()">
+        <button type="button" class="q-item ${it.id === selectedItemId ? 'selected' : ''}" aria-pressed="${it.id === selectedItemId}"
+                data-item="${esc(it.id)}" onclick="selectedItemId=this.dataset.item;renderAudit();document.querySelector('.q-item.selected').focus({preventScroll:true})">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
             <span class="mono" style="color:var(--muted);">${esc(it.id.slice(0, 18))}</span>
             ${statusBadge(it.review_status)}
@@ -930,25 +1183,28 @@ function renderAudit() {
           <div class="q-item-title">${esc(it.prompt)}</div>
           <div style="display:flex;gap:4px;flex-wrap:wrap;">
             <span class="badge b-slate">${esc(it.format)}</span>
-            ${nErr ? `<span class="badge b-crimson">硬规则 ${nErr}</span>` : `<span class="badge b-emerald">硬规则 ✓</span>`}
+            ${it.source_issue ? '<span class="badge b-crimson">需重新生成</span>' : nErr ? `<span class="badge b-crimson">阻断 ${nErr}</span>` : '<span class="badge b-slate">无阻断记录</span>'}
             ${llmFail ? `<span class="badge b-amber">对抗告警</span>` : ''}
           </div>
-        </div>
+        </button>
       `;
     }).join('');
   }
 
   const ins = document.getElementById('review-inspector');
-  const cur = items.find(x => x.id === selectedItemId);
+  const cur = filtered.find(x => x.id === selectedItemId);
   if (!cur) {
-    ins.innerHTML = '<div class="empty-state">请先生成样本并从左侧队列选择条目进行三栏核对。</div>';
+    ins.innerHTML = items.length
+      ? '<div class="empty-state">此筛选下暂无样本，请切换筛选条件。</div>'
+      : `<div class="empty-state"><button class="btn btn-soft" onclick="switchTab('synthesize')">去生成草稿 →</button></div>`;
     return;
   }
-  const gap = (STATE.workspace.gaps || []).find(g => g.id === cur.gap_id) || {};
-  const evFull = (gap.evidence_items || []).map(e => e.text).join('\n\n────────────────────────\n\n') || '（无关联权威原文）';
+  const gap = STATE.workspace.gaps.find(g => g.id === cur.gap_id) || {};
+  const snapshot = cur.evidence_refs || [];
+  const stale = !!cur.source_issue;
   const pg = cur.prog_audit || { pass: true, errors: [] };
-  const llm = cur.llm_audit || { ran: false, pass_all: true, defects: [], reason: '' };
-  const hasDefect = !pg.pass || (llm.ran && !llm.pass_all);
+  const llm = cur.llm_audit || { ran: false };
+  const hasDefect = !pg.pass || (pg.errors || []).length || (llm.ran && !llm.pass_all) || llm.severity === 'warn';
 
   ins.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
@@ -956,24 +1212,28 @@ function renderAudit() {
         <span class="badge b-slate mono">${esc(cur.id)}</span>
         <span class="badge b-blue">${esc(gap.domain || '临床')}</span>
         <span class="badge b-violet">${esc(cur.format)}</span>
+        ${generationBadge(cur)}
         ${statusBadge(cur.review_status)}
       </div>
       <div class="actions">
-        <button class="btn btn-sm btn-emerald" onclick="reviewAction('${esc(cur.id)}','approved')">✓ 放行入训</button>
+        ${stale ? `<button class="btn btn-sm btn-primary" onclick="switchTab('retrieve')">返回核对材料</button>`
+          : cur.exportable ? `<button class="btn btn-sm" onclick="reviewAction('${esc(cur.id)}','needs_review')">撤销放行</button>`
+          : `<button class="btn btn-sm btn-emerald" onclick="reviewAction('${esc(cur.id)}','approved')">确认已完成医学复核并放行</button>`}
         <button class="btn btn-sm btn-crimson" onclick="reviewAction('${esc(cur.id)}','quarantined')">✕ 隔离暂扣</button>
-        <button class="btn btn-sm" onclick="reviewAction('${esc(cur.id)}','save')">💾 保存修订</button>
+        <button class="btn btn-sm" ${stale ? 'disabled' : ''} onclick="reviewAction('${esc(cur.id)}','save')">💾 保存修订</button>
         <button class="btn btn-sm btn-soft" onclick="promoteNoteToRule('${esc(cur.id)}')">★ 将批注沉淀为新规则</button>
       </div>
     </div>
 
-    ${hasDefect ? `
+    ${stale ? `<div class="defect-banner">${esc(cur.source_issue)}。已停止放行与导出，请重新生成。</div>` : ''}
+    ${stale ? '' : hasDefect ? `
       <div class="defect-banner">
         <b>拦截/告警明细：</b>
         ${(pg.errors||[]).map(e => `<div>• [${esc(e.rule_id)}] ${esc(e.rule_name)} — ${esc(e.detail)}</div>`).join('')}
-        ${(llm.ran && !llm.pass_all) ? `<div>• [临床对抗审计 ${esc((llm.defects||[]).join(', '))}] ${esc(llm.reason)}</div>` : ''}
+        ${((llm.ran && !llm.pass_all) || llm.severity === 'warn') ? `<div>• [临床对抗审计 ${esc((llm.defects||[]).join(', '))}] ${esc(llm.reason)}</div>` : ''}
       </div>
     ` : `
-      <div class="clean-banner">✓ 全部启用程序化硬规则已通过${llm.ran ? '；零截断临床对抗审计通过' : '（可点击右上角跑全文 LLM 临床对抗审计）'}。导出时将自动注入对齐的系统推理前缀。</div>
+      <div class="clean-banner">${cur.prog_audit ? '程序检查未报告告警' : '尚无程序检查记录'} · ${llm.ran ? '模型未报告告警' : '模型未检查'} · ${cur.exportable ? '已记录人工医学复核' : '医学内容待人工复核'}</div>
     `}
 
     <div>
@@ -983,8 +1243,10 @@ function renderAudit() {
 
     <div class="tri-cols">
       <div class="pane-box">
-        <label class="field-label">1. 权威证据全文（零截断对照）</label>
-        <div class="pane-read">${esc(evFull)}</div>
+        <label class="field-label">1. 生成时的来源快照</label>
+        <div class="pane-read" tabindex="0">${snapshot.map(e =>
+          `<div class="source-meta"><strong>${esc(sourceLabel(e))} · ${esc(e.title)}</strong> ${sourceLink(e)}${sourceDetails(e)}</div>${esc(e.text || '历史记录未保留正文')}`
+        ).join('<hr>') || '历史记录未保存来源快照。'}</div>
       </div>
       <div class="pane-box">
         <label class="field-label">2. &lt;think&gt; 思考链（${(cur.think||'').length} 字符，可修订）</label>
@@ -1001,6 +1263,10 @@ function renderAudit() {
       <input type="text" id="ed-note" value="${esc(cur.reviewer_note||'')}" placeholder="例如：原表跨行疗程串行，已隔离；或核对 FDA 第 2.2 节无误，放行..." />
     </div>
   `;
+  ins.querySelectorAll('textarea, input').forEach(field => {
+    field.readOnly = stale;
+    field.previousElementSibling.htmlFor = field.id;
+  });
 }
 
 function setRuleFilter(rf) {
@@ -1051,31 +1317,54 @@ function renderRules() {
 
 function renderExport() {
   const items = STATE.workspace.items || [];
-  const app = items.filter(x => x.review_status === 'approved');
+  const app = items.filter(x => x.exportable);
   const quar = items.filter(x => x.review_status === 'quarantined');
   const pend = items.filter(x => x.review_status !== 'approved' && x.review_status !== 'quarantined');
   const units = new Set(app.map(x => x.gap_id)).size;
 
   document.getElementById('ex-approved').textContent = app.length;
+  document.getElementById('ex-approved').style.color = app.length ? 'var(--brand)' : 'var(--ink-2)';
   document.getElementById('ex-units').textContent = units;
   document.getElementById('ex-quar').textContent = quar.length;
   document.getElementById('ex-pend').textContent = pend.length;
 
-  const appWithErr = app.filter(x => x.prog_audit && !x.prog_audit.pass).length;
-  const checks = [
-    ['标准 ChatML 系统前缀对齐', '导出时 100% 自动注入', true],
-    ['零 AUDIT REPORT 样板头', appWithErr === 0 ? '全部放行样本通过' : `${appWithErr} 条存在告警`, appWithErr === 0],
-    ['零虚构 PMID / DOI / NCT', '程序化实时核对原文', true],
-    ['零外部背景回声泄露', '规则 R04 实时阻断', true],
-    ['OpenFDA 句末安全无截断', '保留 Brand/Route/EffectiveTime', true],
-    ['meta.n_total / SHA-256 强一致', `导出 ${app.length} 条 / ${units} 单元`, app.length > 0],
-  ];
-  document.getElementById('export-checklist').innerHTML = checks.map(([t, sub, ok]) => `
-    <div style="border:1px solid ${ok ? '#A7F3D0' : '#FDE68A'};background:${ok ? 'var(--emerald-soft)' : 'var(--amber-soft)'};padding:11px 13px;border-radius:9px;">
-      <div style="font-size:13px;font-weight:700;color:${ok ? '#065F46' : '#92400E'};">${ok ? '✓' : '⚠'} ${esc(t)}</div>
-      <div style="font-size:11.8px;color:var(--ink-2);margin-top:3px;">${esc(sub)}</div>
-    </div>
-  `).join('');
+  const stale = pend.filter(it => it.source_issue).length;
+  const ready = STATE.workspace.gaps.some(g => selectedEvidence(g).length);
+  const pending = pend.length - stale;
+  const next = pending ? ['audit', '去医学复核'] : ready ? ['synthesize','去生成草稿']
+    : STATE.workspace.gaps.length ? ['retrieve','去选用材料'] : ['gaps','去录入问题'];
+  const warnings = app.filter(it => it.prog_audit?.errors?.length || it.llm_audit?.defects?.length).length;
+  const details = [];
+  if (app.length) details.push(`${app.length} 条有人工复核记录且来源匹配，其中 ${warnings} 条有检查告警`);
+  if (pending) details.push(`${pending} 条待人工复核`);
+  if (stale) details.push(`${stale} 条来源已失效或缺少快照，须重新生成`);
+  if (!details.length) details.push('先录入问题、选用材料并生成草稿，再逐条复核。');
+  document.getElementById('export-checklist').innerHTML = `
+    <div><strong>${app.length ? '当前可导出 ' + app.length + ' 条' : '暂无可导出样本'}</strong>
+    <p>${details.join(' · ')}</p></div>
+    ${!app.length || pend.length ? `<button class="btn btn-soft" onclick="switchTab('${next[0]}')">${next[1]} →</button>` : ''}`;
+  document.getElementById('download-ntp').disabled = !app.length;
+}
+
+async function downloadPackage() {
+  const button = document.getElementById('download-ntp');
+  button.disabled = true;
+  button.textContent = '打包中…';
+  try {
+    const res = await fetch('/api/export/ntp');
+    if (!res.ok) throw new Error((await res.json()).error || '打包失败');
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await res.blob());
+    link.download = 'medcurator_ntp_' + Date.now() + '.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  } catch (err) {
+    toast(err.message);
+    await refreshAll();
+  } finally {
+    button.textContent = '下载 NTP JSON';
+    renderExport();
+  }
 }
 
 // --- Actions ---
@@ -1126,20 +1415,66 @@ async function importPastedText() {
   } catch (e) { toast('解析失败：' + e.message); }
 }
 
-async function updateGapField(id, field, value) {
-  const res = await api('/api/gaps/update', { method: 'POST', body: JSON.stringify({ id, [field]: value }) });
-  STATE.workspace = res.workspace;
-  toast('检索参数已更新');
+// The change event fires just before a click. Finish saving edits before retrieval.
+let gapSave = Promise.resolve(true);
+function updateGapField(id, field, value) {
+  gapSave = gapSave.then(async () => {
+    try {
+      const res = await api('/api/gaps/update', { method: 'POST', body: JSON.stringify({ id, [field]: value }) });
+      STATE.workspace = res.workspace;
+      if (field === 'evidence_choice') renderAll();
+      else toast('检索参数已保存，已有结果保持不变，重新检索后更新');
+      return true;
+    } catch (e) {
+      renderAll();
+      gapSave = Promise.resolve(true);
+      toast('保存失败，已还原显示，请重试：' + e.message);
+      return false;
+    }
+  });
 }
 
-async function removeEvidence(gapId, evIdx) {
-  const g = (STATE.workspace.gaps || []).find(x => x.id === gapId);
-  if (!g) return;
-  const evs = (g.evidence_items || []).filter((_, i) => i !== evIdx);
-  const res = await api('/api/gaps/update', { method: 'POST', body: JSON.stringify({ id: gapId, evidence_items: evs }) });
-  STATE.workspace = res.workspace;
-  renderAll();
-  toast('已剔除该条证据');
+function openManual(id, index) {
+  const source = STATE.workspace.gaps.find(g => g.id === id).evidence_items?.[index];
+  const form = document.getElementById('manual-form');
+  form.dataset.gap = id;
+  form.dataset.source = source?.manual_id || '';
+  for (const field of form.elements) if (field.name) field.value = source?.[field.name] || '';
+  document.getElementById('manual-heading').textContent = source ? '编辑人工材料' : '添加人工材料';
+  document.getElementById('manual-error').textContent = source?.selection === 'selected'
+    ? '保存会撤回当前选用，关联样本需重新生成。' : '';
+  document.getElementById('manual-dialog').showModal();
+}
+
+async function saveManual(event) {
+  event.preventDefault();
+  const form = event.target;
+  const body = { gap_id: form.dataset.gap, ...Object.fromEntries(new FormData(form)) };
+  if (form.dataset.source) body.manual_id = form.dataset.source;
+  const button = form.querySelector('[type=submit]');
+  button.disabled = true;
+  try {
+    await gapSave;
+    const res = await api('/api/evidence/manual', { method:'POST', body:JSON.stringify(body) });
+    STATE.workspace = res.workspace;
+    form.closest('dialog').close();
+    renderAll();
+    const idx = res.workspace.gaps.find(g => g.id === body.gap_id).evidence_items.findIndex(e => e.manual_id === res.manual_id);
+    document.getElementById(`source-${body.gap_id}-${idx}`).focus();
+    toast('已保存，核对相关性后可选用');
+  } catch (e) {
+    document.getElementById('manual-error').textContent = e.message;
+  } finally { button.disabled = false; }
+}
+
+async function chooseEvidence(id, index, selection) {
+  const gap = STATE.workspace.gaps.find(g => g.id === id);
+  const {text, manual_id} = gap.evidence_items[index];
+  updateGapField(id, 'evidence_choice', { index, selection, text, manual_id });
+  if (await gapSave) {
+    document.getElementById(`source-${id}-${index}`)?.focus({preventScroll:true});
+    toast(selection === 'selected' ? '已选用，可到步骤 3 生成草稿' : '已更新，失效样本将停止导出');
+  }
 }
 
 async function deleteGap(id) {
@@ -1158,26 +1493,32 @@ async function clearWorkspace() {
   toast('工作台已清空，规则库完好保留');
 }
 
-async function retrieveOne(id) {
-  toast('正在联网拉取 OpenFDA + NCBI PubMed 完整原文...');
-  try {
-    const res = await api('/api/retrieve', { method: 'POST', body: JSON.stringify({ gap_ids: [id] }) });
-    STATE.workspace = res.workspace;
-    renderAll();
-    toast('权威原文拉取完成');
-  } catch (e) { toast('检索失败：' + e.message); }
-}
-
-async function retrieveAll() {
+async function retrieve(id) {
+  if (!await gapSave) return;
+  const gaps = STATE.workspace.gaps.filter(g => !id || g.id === id);
+  if (gaps.some(g => (g.evidence_items || []).some(e => e.source_type !== 'Manual')) &&
+      !confirm('将替换联网结果，关联样本需重新生成。人工材料和选用状态会保留。继续吗？')) return;
+  const shell = document.querySelector('.shell');
+  shell.inert = true;
   const btn = document.getElementById('btn-retrieve-all');
-  btn.disabled = true; btn.textContent = '🌐 正在联网下载 OpenFDA + PubMed...';
+  const label = btn.textContent;
+  btn.textContent = '检索中…';
+  toast('正在检索 OpenFDA 说明书节选与 PubMed 摘要…');
   try {
-    const res = await api('/api/retrieve', { method: 'POST', body: '{}' });
+    const body = id ? { gap_ids: [id] } : {};
+    const res = await api('/api/retrieve', { method: 'POST', body: JSON.stringify(body) });
     STATE.workspace = res.workspace;
     renderAll();
-    toast(`检索完成：${res.grounded_units}/${res.retrieved_units} 个单元成功下载权威原文`);
+    toast(res.pending_results
+      ? `${res.units_with_results}/${res.retrieved_units} 个单元有检索结果，共 ${res.pending_results} 条新结果待核对`
+      : '未取回材料，请检查检索式或网络后重试', 5000);
   } catch (e) { toast('检索失败：' + e.message); }
-  finally { btn.disabled = false; btn.textContent = '🌐 一键联网检索全部单元'; }
+  finally {
+    shell.inert = false;
+    btn.textContent = label;
+    const target = document.getElementById('source-' + (id || gaps[0]?.id) + '-0');
+    (currentTab === 'retrieve' ? target || btn : document.querySelector('.page.active h1'))?.focus();
+  }
 }
 
 async function runSynthesize(useLlm) {
@@ -1188,30 +1529,51 @@ async function runSynthesize(useLlm) {
   if (!formats.length) return toast('请至少勾选一种临床形态');
 
   const stEl = document.getElementById('synth-status');
-  stEl.textContent = useLlm ? '正在调用引擎展开三形态临床样本，请稍候...' : '正在生成离线结构化草稿...';
+  const target = STATE.workspace.generation_target;
+  const count = STATE.workspace.gaps.filter(g => selectedEvidence(g).length).length;
+  if (generating || !count || (useLlm && !target)) return;
+  stEl.style.color = '';
+  if (useLlm && !confirm(`将向以下引擎发送 ${count} 个单元的标题、问题描述与已选材料。\n\n${target.endpoint}\n模型：${target.model}\n\n确认发送并生成？`)) {
+    stEl.textContent = '已取消，未发送。也可使用离线模板。';
+    return;
+  }
+
+  generating = true;
+  updateGenerationButtons(count);
+  stEl.textContent = useLlm ? '正在请求模型生成…' : '正在生成离线模板草稿…';
   try {
-    const res = await api('/api/synthesize', { method: 'POST', body: JSON.stringify({ formats, use_llm: useLlm }) });
+    const body = { formats, use_llm: useLlm };
+    if (useLlm) body.target_id = target.id;
+    const res = await api('/api/synthesize', { method: 'POST', body: JSON.stringify(body) });
     STATE.workspace = res.workspace;
+    selectedItemId = res.workspace.items[0]?.id;
+    queueFilter = 'all';
     renderAll();
-    stEl.textContent = `已生成 ${res.created} 条候选样本` + ((res.warnings||[]).length ? `（提示：${res.warnings[0]}）` : '');
-    toast(`成功生成 ${res.created} 条候选样本`);
+    const model = res.generation_mode === 'model';
+    const summary = model ? `模型生成 ${res.created} 条候选样本` : `已创建 ${res.created} 条离线模板草稿，未调用模型`;
+    const warning = (res.warnings || []).join('；');
+    stEl.textContent = [summary, warning, model ? '请到步骤 4 逐条复核。' : '请到步骤 4 补写内容并复核。'].filter(Boolean).join('。');
+    toast(summary + (res.skipped_units ? `，跳过 ${res.skipped_units} 个未选用材料的单元` : ''));
   } catch (e) {
-    stEl.textContent = '失败：' + e.message;
-    toast('生成失败：' + e.message);
+    stEl.style.color = 'var(--crimson)';
+    stEl.textContent = (useLlm ? '模型生成失败：' : '离线生成失败：') + e.message;
+  } finally {
+    generating = false;
+    updateGenerationButtons(STATE.workspace.gaps.some(g => selectedEvidence(g).length));
   }
 }
 
 async function runAudit(runLlm) {
   const btn = document.getElementById('btn-adv-audit');
-  if (runLlm) { btn.disabled = true; btn.textContent = '🔬 零截断全文对抗审计中...'; }
+  if (runLlm) { btn.disabled = true; btn.textContent = '🔬 模型辅助检查中...'; }
   try {
     const res = await api('/api/audit/run', { method: 'POST', body: JSON.stringify({ run_llm: runLlm }) });
     STATE.workspace = res.workspace;
     STATE.rulebook = res.rulebook;
     renderAll();
-    toast(`已完成 ${res.audited} 条样本的规则库全量审计`);
+    toast(`已检查 ${res.audited} 条样本，跳过 ${res.skipped} 条来源失效样本`);
   } catch (e) { toast('审计失败：' + e.message); }
-  finally { if (runLlm) { btn.disabled = false; btn.textContent = '🔬 跑零截断全文临床对抗审计 (LLM)'; } }
+  finally { if (runLlm) { btn.disabled = false; btn.textContent = '🔬 运行模型辅助检查 (LLM)'; } }
 }
 
 async function reviewAction(id, action) {
@@ -1222,18 +1584,15 @@ async function reviewAction(id, action) {
     answer: document.getElementById('ed-answer').value,
     reviewer_note: document.getElementById('ed-note').value,
   };
-  if (action === 'approved' || action === 'quarantined') payload.review_status = action;
-  const res = await api('/api/items/review', { method: 'POST', body: JSON.stringify(payload) });
-  STATE.workspace = res.workspace;
-  renderAll();
-  toast(action === 'approved' ? '已放行入训' : (action === 'quarantined' ? '已隔离暂扣' : '已保存修订并重跑硬规则'));
-}
-
-async function batchApproveClean() {
-  const res = await api('/api/items/batch_approve_clean', { method: 'POST', body: '{}' });
-  STATE.workspace = res.workspace;
-  renderAll();
-  toast(`已批量放行 ${res.approved} 条零告警样本`);
+  if (action !== 'save') payload.review_status = action;
+  if (action === 'approved') payload.medical_reviewed = true;
+  try {
+    const res = await api('/api/items/review', { method: 'POST', body: JSON.stringify(payload) });
+    STATE.workspace = res.workspace;
+    renderAll();
+    document.querySelector('.q-item.selected')?.focus({preventScroll:true});
+    toast(({approved:'已记录人工医学复核，可到步骤 5 导出',quarantined:'已隔离',needs_review:'已撤销放行'})[action] || '已保存，内容有变化时需重新复核');
+  } catch (e) { toast(e.message); }
 }
 
 function promoteNoteToRule(itemId) {
@@ -1266,7 +1625,7 @@ function openRuleModal(ruleId, prefill = null) {
 
 function toggleRuleTypeUI() {
   const isProg = document.getElementById('r-cat').value === 'programmatic';
-  document.getElementById('r-pat-label').textContent = isProg ? 'Python 正则表达式（命中即触发拦截）' : '临床对抗审计准则（自动编译进零截断全文审计提示）*';
+  document.getElementById('r-pat-label').textContent = isProg ? 'Python 正则表达式（命中即触发拦截）' : '临床对抗审计准则（自动编译进模型检查提示）*';
 }
 
 async function saveRuleModal() {
@@ -1349,6 +1708,8 @@ async function saveSettings() {
   };
   const res = await api('/api/settings', { method: 'POST', body: JSON.stringify(payload) });
   STATE.workspace.settings = res.settings;
+  STATE.workspace.generation_target = res.generation_target;
+  document.getElementById('synth-status').textContent = '';
   closeModal('modal-settings');
   renderAll();
   toast('引擎配置已保存');
@@ -1377,7 +1738,9 @@ dz.addEventListener('drop', e => {
   if (e.dataTransfer.files && e.dataTransfer.files[0]) handleFileUpload(e.dataTransfer.files[0]);
 });
 
-refreshAll();
+refreshAll().catch(() => {
+  document.getElementById('gaps-list').innerHTML = '<button class="btn" onclick="location.reload()">工作区加载失败，点击重试</button>';
+});
 </script>
 </body>
 </html>

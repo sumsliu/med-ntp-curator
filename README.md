@@ -1,6 +1,6 @@
 # MedCurator — Clinical NTP Knowledge Curation & Adversarial Rulebook Studio
 
-**MedCurator** is a lightweight, zero-dependency, open-source desktop & web workbench designed specifically for **clinical knowledge retrieval, multi-format data curation, zero-truncation adversarial auditing, and human-in-the-loop quarantine** prior to medical LLM Next-Token Prediction (NTP) training.
+**MedCurator** is a lightweight, zero-dependency, open-source desktop & web workbench designed specifically for **clinical knowledge retrieval, multi-format data curation, rule-based and model-assisted checks, and human-in-the-loop quarantine** prior to medical LLM Next-Token Prediction (NTP) training.
 
 > **Scope**: This repository open-sources **only the standalone clinical data curation & cleaning software**. It is completely model-agnostic and works with any OpenAI-compatible inference API (or offline with structured drafts and deterministic programmatic guards).
 
@@ -22,18 +22,17 @@ MedCurator encodes these lessons into a **5-step interactive curation workflow**
 ## Core Features
 
 1. **Gap Intake (`① 知识缺陷导入`)**: Drag-and-drop `JSON / JSONL / CSV / Markdown / TXT` model error reports or enter clinical knowledge gaps manually (auto-extracts drug names & PubMed search queries; includes 5 built-in clinical showcase examples).
-2. **Live Authoritative Retrieval (`② 权威联网检索`)**:
-   - **US OpenFDA Drug Labels**: Sentence-boundary safe fetching that preserves `Generic / Brand / Route / Manufacturer / EffectiveTime / SetID` and direct DailyMed links — zero mid-sentence clipping.
-   - **NCBI PubMed E-utilities**: Full un-truncated abstracts with verified PMIDs and direct PubMed links.
-3. **Multi-Format Clinical Expansion (`③ 三形态循证生成`)**: Expands each verified knowledge unit across 3 clinical perspectives (`direct_qa`, `bedside_vignette`, `reversal_boundary`) using any OpenAI-compatible API — or generates clean offline structured drafts for manual clinical authoring.
-4. **Rulebook-Driven Full-Text Audit & 3-Pane Human Review (`④ 审计与复核台`)**:
-   - Zero-cost programmatic hard rules + zero-truncation full-text LLM adversarial audit compiled dynamically from the active Rulebook.
-   - Synchronized **3-Pane Clinical Inspector** (*Un-truncated Authoritative Evidence* | *`<think>` Trace* | *Final Clinical Answer*) with inline editing, one-click **Approve / Quarantine**, clinical reviewer notes, and **one-click promotion of any reviewer note into a new permanent Rulebook rule**.
+2. **Retrieve and select materials (检索与选用)**. Edit the PubMed query or add a manual excerpt with a title, HTTP(S) link and section or version. Saving a manual entry stores the supplied text locally without fetching its URL. Searches preserve manual entries.
+   - PubMed results are abstracts. The parser decodes entities and the interface displays the result as text.
+   - OpenFDA results are label excerpts. Inspect the record version, retrieved sections, missing fields, omitted fields and local clipping before selecting a source. A missing field does not establish that a section is absent from the original label.
+3. **Draft generation (生成草稿)**. Explicitly select relevant materials to use in offline drafts or model requests. Each draft retains a snapshot of the selected text and source metadata. Selecting material records relevance only.
+4. **Checks and medical review (审计与复核台)**. Compare each draft with its snapshot. Only an explicit individual review can release a sample. Automated checks and bulk actions cannot grant medical approval. Editing reviewed content requires another review.
 5. **Living Versioned Cleaning Rulebook (`★ 清洗规则库`)**:
    - Ships with **14 battle-tested rules (`v1.0.0`)**: 7 programmatic guards (`R01–R07`) + 7 clinical adversarial criteria (`C01–C07`).
    - Toggle rules on/off, edit regex or clinical criteria live, track cumulative hit counts and version history, and import/export JSON rulebooks across teams.
-6. **Certified NTP Package Export (`⑤ 认证语料导出`)**:
-   - Exports strictly human-approved items with aligned ChatML system prefixes, verified `meta.n_total / meta.n_units` consistency, **SHA-256** content fingerprint, publication-grade **Markdown Audit Report**, and **Quarantine Registry JSON**.
+6. **Export (语料导出)**. Only released samples with matching content and current sources qualify. Changing or withdrawing a selection invalidates linked drafts even if the original selection is restored. Generate new drafts and review them individually. Legacy records remain readable, but items lacking full source snapshots or medical review records do not qualify. An empty NTP download returns HTTP 409.
+
+The export count is computed from eligible items. The package contains ChatML prefixes and a SHA-256 fingerprint of the item list. These fields describe packaging and do not verify medical accuracy.
 
 ---
 
@@ -59,6 +58,12 @@ python3 scripts/build_macos_app.py
 - `MEDCURATOR_DATA_DIR` (default `./data`, or `~/Library/Application Support/MedCurator` when launched from the macOS `.app`)
 
 ---
+
+## Offline regression tests
+
+Run `python3 -B -m unittest discover -s tests -v` from the repository root. Tests use synthetic fixtures, temporary workspaces and ephemeral loopback ports. They stub all external requests and model calls.
+
+If Playwright and Chromium are already available, run `python3 -B tests/browser_offline.py [path-to-Chromium]` for the optional offline UI walkthrough and viewport checks. The app and standard tests do not require these tools.
 
 ## Project Structure
 
