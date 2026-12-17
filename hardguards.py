@@ -38,14 +38,58 @@ EXTERNAL_BG_LEAK_RE = re.compile(
     r"reference\s+block|"
     r"provided\s+excerpt|"
     r"reference\s+excerpt|"
+    r"label\s+excerpt|"
+    r"excerpt\s+cuts?\s+off|"
+    r"document/excerpt|"
     r"strict\s+output\s+requirements|"
     r"do\s+not\s+mention\s+this\s+block|"
     r"from\s+the\s+(?:provided|openfda)\s+drug\s+label|"
     r"openfda\s+drug\s+label\s+data\s+provided|"
-    r"from\s+the\s+provided\s+(?:evidence|reference|data|background|guideline|text)|"
-    r"in\s+the\s+provided\s+(?:evidence|reference|label|excerpt|background|text)",
+    r"(?:from|in|per|according\s+to|based\s+on|looking\s+at|refer(?:ence)?\s+to)\s+(?:the\s+)?(?:user'?s\s+)?provided\s+(?:evidence|reference|data|background|guideline|text|facts?|document|label|excerpt)|"
+    r"(?:the|user'?s)\s+provided\s+(?:text|facts?|verified\s+facts?|evidence|document|excerpt|label)|"
+    r"\bprovided\s+(?:text|facts?|verified\s+facts?|document)\b|"
+    r"\bverified\s+clinical\s+facts?\b|"
+    r"\bclinical\s+facts?\s+provided\b|"
+    r"\bthe\s+text\s+provided\b|"
+    r"\bthe\s+data\s+provided\s+is\s+a\b",
     re.I,
 )
+
+PHONE_TOLLFREE_RE = re.compile(
+    r"\b1[-.\s]?(?:800|888|877|866|855|844|833)[-.\s]?\d{3}[-.\s]?\d{4}\b"
+)
+PHONE_GENERIC_RE = re.compile(
+    r"(?<!\d)(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}(?!\d)"
+)
+
+_NUM = r"\d+(?:,\d{3})*(?:\.\d+)?"
+_ELECTROLYTE_PAIR_RE = re.compile(
+    rf"({_NUM})(?:\s*[-–—]\s*({_NUM}))?\s*(mg/dL|mmol/L|mEq/L)\s*\(\s*(?:approx\.?\s*|~|≈)?\s*"
+    rf"({_NUM})(?:\s*[-–—]\s*({_NUM}))?\s*(mg/dL|mmol/L|mEq/L)\s*\)",
+    re.I,
+)
+_DAILY_RANGE_EXAMPLE_RE = re.compile(
+    rf"({_NUM})\s*[-–—]\s*({_NUM})\s*(mg|mcg|g)\s*/\s*(?:day|d)\b[^\n;]{{0,80}}"
+    rf"\((?:[^)]*?)({_NUM})\s*(mg|mcg|g)\s+"
+    rf"(QD|BID|TID|QID|once\s+daily|twice\s+daily|three\s+times\s+daily|four\s+times\s+daily|q12h|q8h|q6h|q4h)\b",
+    re.I,
+)
+_PCT_REDUCE_RE = re.compile(
+    r"(?:reduc\w*|decreas\w*|lower\w*)\s+(?:the\s+)?(?:dose\s+)?(?:by\s+)?(\d{1,2}(?:\.\d+)?)\s*%",
+    re.I,
+)
+_FROM_TO_DOSE_RE = re.compile(
+    rf"\bfrom\s+({_NUM})\s*(mg/m(?:²|2)|mg/kg|mg|mcg|g|units?)\s+to\s+({_NUM})\s*(mg/m(?:²|2)|mg/kg|mg|mcg|g|units?)",
+    re.I,
+)
+_FREQ_MULT = {
+    "qd": 1.0, "once daily": 1.0,
+    "bid": 2.0, "twice daily": 2.0, "q12h": 2.0,
+    "tid": 3.0, "three times daily": 3.0, "q8h": 3.0,
+    "qid": 4.0, "four times daily": 4.0, "q6h": 4.0,
+    "q4h": 6.0,
+}
+_UNIT_TO_MG = {"g": 1000.0, "mg": 1.0, "mcg": 0.001}
 
 BOILERPLATE_RE = re.compile(
     r"AUDIT\s+REPORT|"
@@ -304,9 +348,171 @@ def check_evidence_truncation_risk(ev_text: str) -> List[str]:
             if len(body) in (450, 500, 600) and not body.endswith((".", "!", "?", ")", "]")):
                 flags.append(f"CLIPPED_FDA_SECTION:{s.split(':',1)[0]}")
     st = ev_text.strip()
-    if len(st) in (1800, 2400, 2800, 3000) and not st.endswith((".", "!", "?", ")", "]")):
+    if len(st) in (1800, 2400, 2800, 3000) and not st.endswith((".", "!", "?", ")", "]", "。", "）")):
         flags.append(f"CLIPPED_OVERALL_LEN:{len(st)}")
     return flags
+
+
+def _to_float(s: str) -> float:
+    return float(s.replace(",", ""))
+
+
+def _convert_divalent_to_mg_dl(val: float, unit: str, ion: str) -> float | None:
+    u = unit.lower()
+    mw = 24.305 if ion == "mg" else 40.078
+    if u == "mg/dl":
+        return val
+    if u == "mmol/l":
+        return val * (mw / 10.0)
+    if u == "meq/l":
+        return val * (mw / 20.0)
+    return None
+
+
+def check_electrolyte_valence_math(text: str) -> List[str]:
+    """Detect divalent Mg2+ / Ca2+ unit conversion errors (e.g. mmol/L vs mEq/L 2x confusion)."""
+    issues: List[str] = []
+    for m in _ELECTROLYTE_PAIR_RE.finditer(text or ""):
+        u1, u2 = m.group(3), m.group(6)
+        if u1.lower() == u2.lower():
+            continue
+        ctx = text[max(0, m.start() - 120) : min(len(text), m.end() + 80)].lower()
+        ion = None
+        if any(k in ctx for k in ("magnesium", "mgso4", "serum mg", "mg2+", "mg level", "mg >", "mg <")):
+            ion = "mg"
+        elif any(k in ctx for k in ("calcium", "serum ca", "ca2+", "ionized ca", "hypercalc", "hypocalc")):
+            ion = "ca"
+        if not ion:
+            continue
+        pairs = [(_to_float(m.group(1)), _to_float(m.group(4)))]
+        if m.group(2) and m.group(5):
+            pairs.append((_to_float(m.group(2)), _to_float(m.group(5))))
+        for v1, v2 in pairs:
+            c1 = _convert_divalent_to_mg_dl(v1, u1, ion)
+            c2 = _convert_divalent_to_mg_dl(v2, u2, ion)
+            if c1 and c2 and max(c1, c2) > 0 and abs(c1 - c2) / max(c1, c2) > 0.15:
+                issues.append(
+                    f"{ion.upper()} 单位换算冲突: {v1:g} {u1} (~{c1:.2f} mg/dL) vs {v2:g} {u2} (~{c2:.2f} mg/dL)"
+                )
+                break
+    return issues
+
+
+def check_dose_frequency_range_math(text: str) -> List[str]:
+    """Detect single-dose x frequency arithmetic contradicting stated daily range."""
+    issues: List[str] = []
+    for m in _DAILY_RANGE_EXAMPLE_RE.finditer(text or ""):
+        lo = _to_float(m.group(1)) * _UNIT_TO_MG[m.group(3).lower()]
+        hi = _to_float(m.group(2)) * _UNIT_TO_MG[m.group(3).lower()]
+        if lo > hi:
+            lo, hi = hi, lo
+        single = _to_float(m.group(4)) * _UNIT_TO_MG[m.group(5).lower()]
+        mult = _FREQ_MULT.get(re.sub(r"\s+", " ", m.group(6).strip().lower()))
+        if mult is None:
+            continue
+        computed = single * mult
+        if computed < lo * 0.98 or computed > hi * 1.02:
+            issues.append(
+                f"单次剂量×频次算术冲突: {m.group(4)} {m.group(5)} {m.group(6)} = {computed:g} mg/day ∉ [{lo:g}, {hi:g}] mg/day"
+            )
+    return issues
+
+
+def check_percent_reduction_math(target_text: str, evidence_text: str = "") -> List[str]:
+    """Detect percentage dose-reduction contradictions (both intra-text and vs selected evidence)."""
+    issues: List[str] = []
+    for para in re.split(r"\n\s*\n", target_text or ""):
+        pcts = [float(x) for x in _PCT_REDUCE_RE.findall(para)]
+        if not pcts:
+            continue
+        for m in _FROM_TO_DOSE_RE.finditer(para):
+            a, b = _to_float(m.group(1)), _to_float(m.group(3))
+            u1 = m.group(2).lower().replace("²", "2")
+            u2 = m.group(4).lower().replace("²", "2")
+            if u1 != u2 or a <= 0 or b <= 0 or b >= a:
+                continue
+            actual_pct = (a - b) / a * 100.0
+            if all(abs(actual_pct - p) > 3.0 for p in pcts):
+                issues.append(f"剂量下调百分比冲突: {a:g}->{b:g} {u1} 实为 -{actual_pct:.1f}%，与宣称 {pcts}% 不符")
+    if evidence_text:
+        ev_pcts = sorted(set(float(x) for x in _PCT_REDUCE_RE.findall(evidence_text)))
+        if len(ev_pcts) == 1:
+            ev_p = ev_pcts[0]
+            for m in _FROM_TO_DOSE_RE.finditer(target_text or ""):
+                a, b = _to_float(m.group(1)), _to_float(m.group(3))
+                u1 = m.group(2).lower().replace("²", "2")
+                u2 = m.group(4).lower().replace("²", "2")
+                if u1 != u2 or a <= 0 or b <= 0 or b >= a:
+                    continue
+                actual_pct = (a - b) / a * 100.0
+                if abs(actual_pct - ev_p) > 3.0:
+                    issues.append(f"示例剂量下调 {a:g}->{b:g} {u1} (-{actual_pct:.1f}%) 与来源规定 -{ev_p:g}% 冲突")
+    return issues
+
+
+def check_dynamic_contact_numbers(text: str) -> List[str]:
+    """Detect toll-free / helpline phone numbers without echoing raw digits."""
+    tf_hits = PHONE_TOLLFREE_RE.findall(text or "")
+    if tf_hits:
+        return [f"检测到 {len(tf_hits)} 处动态热线索/登记电话号码 [已脱敏]，禁止写入长期训练权重"]
+    gen_hits = PHONE_GENERIC_RE.findall(text or "")
+    if gen_hits:
+        return [f"检测到 {len(gen_hits)} 处电话号码 [已脱敏]，需核查隐私或动态联系方式"]
+    return []
+
+
+def extract_user_channel(raw_content: str) -> Tuple[str | None, str | None]:
+    """Extract only the final user-facing output; never fall back to to=self or unclosed <think>."""
+    if not isinstance(raw_content, str) or not raw_content.strip():
+        return None, "EMPTY_CONTENT"
+    has_to_self = bool(re.search(r"\bto=self\b", raw_content))
+    user_matches = list(re.finditer(r"(?:assistant\s+)?to=user\b[:\s]*", raw_content))
+    if user_matches:
+        out = raw_content[user_matches[-1].end() :].strip()
+        return (out, None) if out else (None, "EMPTY_AFTER_TO_USER")
+    if has_to_self:
+        return None, "TRUNCATED_IN_TO_SELF_CHANNEL"
+    stripped = raw_content.lstrip()
+    if stripped.startswith("<think>"):
+        if "</think>" not in stripped:
+            return None, "UNCLOSED_THINK_TAG"
+        out = stripped.split("</think>", 1)[1].strip()
+        return (out, None) if out else (None, "EMPTY_AFTER_THINK_TAG")
+    return raw_content.strip(), None
+
+
+def parse_strict_llm_audit_json(raw_text: str, finish_reason: str = "stop") -> Tuple[bool, Dict[str, Any] | None, str]:
+    """Fail-closed parser for adversarial audit JSON: enforces finish_reason=='stop', strict bool, single JSON, consistency."""
+    if finish_reason != "stop":
+        return False, None, f"NON_STOP_FINISH_REASON:{finish_reason}"
+    user_txt, err = extract_user_channel(raw_text)
+    if err or user_txt is None:
+        return False, None, f"CHANNEL_ERROR:{err}"
+    trimmed = user_txt.strip()
+    fence = re.fullmatch(r"```(?:json)?\s*\n(.*?)\n```", trimmed, re.S)
+    if fence:
+        trimmed = fence.group(1).strip()
+    if not trimmed.startswith("{"):
+        return False, None, "NON_OBJECT_PREFIX"
+    try:
+        obj, end_idx = json.JSONDecoder().raw_decode(trimmed, 0)
+    except json.JSONDecodeError as e:
+        return False, None, f"JSON_DECODE_ERROR:{e.msg}"
+    if trimmed[end_idx:].strip():
+        return False, None, "TRAILING_OR_MULTIPLE_JSON_OBJECTS"
+    if not isinstance(obj, dict):
+        return False, None, "ROOT_NOT_DICT"
+    if type(obj.get("pass_all")) is not bool:
+        return False, None, f"NON_BOOL_PASS_ALL:{type(obj.get('pass_all')).__name__}"
+    defects = obj.get("defects")
+    if not isinstance(defects, list):
+        return False, None, "INVALID_DEFECTS_LIST"
+    severity = str(obj.get("severity") or "").strip().lower()
+    if severity not in ("clean", "warn", "reject"):
+        return False, None, f"INVALID_SEVERITY:{severity}"
+    if obj["pass_all"] is True and (len(defects) > 0 or severity != "clean"):
+        return False, None, "CONTRADICTORY_PASS_WITH_DEFECTS_OR_SEVERITY"
+    return True, obj, "OK"
 
 
 def build_chatml_ntp_prefix(user_prompt: str, custom_system_prompt: str = "") -> str:

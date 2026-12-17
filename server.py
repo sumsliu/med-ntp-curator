@@ -249,9 +249,13 @@ def call_llm(settings: Dict[str, Any], sys_msg: str, user_msg: str, max_tokens: 
     req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers)
     with urllib.request.urlopen(req, timeout=120) as resp:
         data = json.loads(require_model_text(resp.read().decode("utf-8")))
-    txt = require_model_text(data["choices"][0]["message"].get("content"))
-    if "assistant to=user" in txt:
-        txt = txt.rsplit("assistant to=user", 1)[1]
+    ch0 = data["choices"][0]
+    if ch0.get("finish_reason") not in (None, "stop"):
+        raise ValueError(f"Truncated model response: finish_reason={ch0.get('finish_reason')}")
+    raw_txt = require_model_text(ch0["message"].get("content"))
+    txt, ch_err = hg.extract_user_channel(raw_txt)
+    if ch_err or not txt:
+        raise EmptyModelResponse()
     return require_model_text(txt)
 
 
@@ -333,6 +337,26 @@ def run_rulebook_programmatic_audit(item: Dict[str, Any], gap: Dict[str, Any], r
                 errors.append({"rule_id": rid, "rule_name": r["name"], "severity": sev, "field": "evidence", "detail": tf})
                 hit_rule_ids.append(rid)
 
+        elif ctype == "builtin_electrolyte_math":
+            for msg in hg.check_electrolyte_valence_math((item.get("prompt") or "") + "\n" + full):
+                errors.append({"rule_id": rid, "rule_name": r["name"], "severity": sev, "field": "both", "detail": msg})
+                hit_rule_ids.append(rid)
+
+        elif ctype == "builtin_dose_freq_math":
+            for msg in hg.check_dose_frequency_range_math(full):
+                errors.append({"rule_id": rid, "rule_name": r["name"], "severity": sev, "field": "both", "detail": msg})
+                hit_rule_ids.append(rid)
+
+        elif ctype == "builtin_percent_reduction_math":
+            for msg in hg.check_percent_reduction_math(full, evidence_text=ev_text):
+                errors.append({"rule_id": rid, "rule_name": r["name"], "severity": sev, "field": "both", "detail": msg})
+                hit_rule_ids.append(rid)
+
+        elif ctype == "builtin_no_dynamic_contact":
+            for msg in hg.check_dynamic_contact_numbers((item.get("prompt") or "") + "\n" + full):
+                errors.append({"rule_id": rid, "rule_name": r["name"], "severity": sev, "field": "both", "detail": msg})
+                hit_rule_ids.append(rid)
+
     blocking = [e for e in errors if e.get("severity") == "block"]
     return {
         "pass": len(blocking) == 0,
@@ -373,14 +397,13 @@ def run_rulebook_llm_adversarial_audit(settings: Dict[str, Any], item: Dict[str,
         '"severity": "<clean|warn|reject>", "reason": "<specific quote & evidence-backed reason <=60 words>"}'
     )
     try:
-        raw = call_llm(settings, sys_msg, user_msg, max_tokens=1024, temp=0.0)
-        m = re.search(r"\{.*\}", raw, re.S)
-        if not m:
-            return {"ran": True, "pass_all": False, "defects": ["PARSE_ERR"], "severity": "warn", "reason": "审计模型未返回有效 JSON"}
-        obj = json.loads(m.group(0))
+        raw = call_llm(settings, sys_msg, user_msg, max_tokens=3072, temp=0.0)
+        ok, obj, err = hg.parse_strict_llm_audit_json(raw, finish_reason="stop")
+        if not ok or obj is None:
+            return {"ran": True, "pass_all": False, "defects": ["PARSE_ERR"], "severity": "warn", "reason": f"审计输出未通过严格协议校验 ({err})"}
         return {
             "ran": True,
-            "pass_all": obj.get("pass_all") is True and obj.get("severity") == "clean" and not obj.get("defects"),
+            "pass_all": obj["pass_all"] is True and obj.get("severity") == "clean" and not obj.get("defects"),
             "defects": [str(x) for x in obj.get("defects", [])],
             "severity": str(obj.get("severity", "warn")).lower(),
             "reason": str(obj.get("reason", ""))[:240],
